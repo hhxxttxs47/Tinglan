@@ -83,6 +83,7 @@ class ViewPagerFragment : BaseFragment(true) {
         val rootView = inflater.inflate(R.layout.fragment_viewpager, container, false)
         val tabLayout = rootView.findViewById<TabLayout>(R.id.tab_layout)
         val topAppBar = rootView.findViewById<MaterialToolbar>(R.id.topAppBar)
+        val homeSearchBar = rootView.findViewById<View>(R.id.home_search_bar)
         viewPager2 = rootView.findViewById(R.id.fragment_viewpager)
 
         appBarLayout = rootView.findViewById(R.id.appbarlayout)
@@ -90,13 +91,13 @@ class ViewPagerFragment : BaseFragment(true) {
         topAppBar.overflowIcon =
             AppCompatResources.getDrawable(requireContext(), R.drawable.ic_more_vert_alt_topappbar)
 
+        homeSearchBar?.setOnClickListener {
+            (requireActivity() as MainActivity).startFragment(SearchFragment())
+        }
+
         topAppBar.setOnMenuItemClickListener { it ->
             val activity = requireActivity() as MainActivity
             when (it.itemId) {
-                R.id.search -> {
-                    activity.startFragment(SearchFragment())
-                }
-
                 R.id.musicdl_hub -> {
                     activity.startFragment(MusicDlHubFragment())
                 }

@@ -48,6 +48,9 @@ import com.google.android.material.motion.MaterialBottomContainerBackHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.akanework.gramophone.BuildConfig
 import org.akanework.gramophone.R
@@ -109,6 +112,8 @@ class PlayerBottomSheet private constructor(
         get() = standardBottomSheetBehavior?.state != BottomSheetBehavior.STATE_HIDDEN
     val visibleAndExpanded: Boolean
         get() = standardBottomSheetBehavior?.state == BottomSheetBehavior.STATE_EXPANDED
+    private val _isExpandedState = MutableStateFlow(false)
+    val isExpandedState: StateFlow<Boolean> = _isExpandedState.asStateFlow()
 
     init {
         inflate(context, R.layout.bottom_sheet, this)
@@ -146,6 +151,7 @@ class PlayerBottomSheet private constructor(
                     fullPlayer.alpha = 0f
                     lyricsFrame.alpha = 0f
                     bottomSheetBackCallback!!.isEnabled = false
+                    _isExpandedState.value = false
                 }
 
                 BottomSheetBehavior.STATE_DRAGGING, BottomSheetBehavior.STATE_SETTLING -> {
@@ -164,6 +170,7 @@ class PlayerBottomSheet private constructor(
                     fullPlayer.alpha = 1f
                     lyricsFrame.alpha = 1f
                     bottomSheetBackCallback!!.isEnabled = true
+                    _isExpandedState.value = true
                 }
 
                  BottomSheetBehavior.STATE_HALF_EXPANDED -> {
@@ -175,6 +182,7 @@ class PlayerBottomSheet private constructor(
                     fullPlayer.alpha = 1f
                     lyricsFrame.alpha = 1f
                     bottomSheetBackCallback!!.isEnabled = true
+                    _isExpandedState.value = true
                 }
 
                 BottomSheetBehavior.STATE_HIDDEN -> {
@@ -186,6 +194,7 @@ class PlayerBottomSheet private constructor(
                     fullPlayer.alpha = 0f
                     lyricsFrame.alpha = 0f
                     bottomSheetBackCallback!!.isEnabled = false
+                    _isExpandedState.value = false
                 }
             }
             dispatchBottomSheetInsets()

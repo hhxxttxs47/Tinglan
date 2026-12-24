@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,10 +23,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.fragment.app.FragmentManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -73,6 +80,32 @@ import org.akanework.gramophone.ui.MainActivity
 import org.akanework.gramophone.ui.fragments.BaseFragment
 
 class MusicDlRecommendTabFragment : BaseFragment(null) {
+    private val _isActiveOnScreen = MutableStateFlow(false)
+    private val isActiveOnScreen: StateFlow<Boolean> = _isActiveOnScreen.asStateFlow()
+
+    private val backStackListener = FragmentManager.OnBackStackChangedListener {
+        updateActiveState()
+    }
+
+    private fun updateActiveState() {
+        val hostActivity = activity
+        val noOverlayFragment = hostActivity?.supportFragmentManager?.backStackEntryCount == 0
+        val parentVisible = parentFragment?.isHidden != true
+        _isActiveOnScreen.value = isResumed && parentVisible && noOverlayFragment
+    }
+
+    override fun onResume() {
+        super.onResume()
+        requireActivity().supportFragmentManager.addOnBackStackChangedListener(backStackListener)
+        updateActiveState()
+    }
+
+    override fun onPause() {
+        requireActivity().supportFragmentManager.removeOnBackStackChangedListener(backStackListener)
+        _isActiveOnScreen.value = false
+        super.onPause()
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -85,6 +118,7 @@ class MusicDlRecommendTabFragment : BaseFragment(null) {
                 GramophoneTheme(pureDark = false) {
                     HomeRecommendPlaylistsScreen(
                         activity = mainActivity,
+                        isActiveOnScreenFlow = isActiveOnScreen,
                         onOpenSettings = {
                             startActivity(Intent(requireContext(), MusicDlSettingsActivity::class.java))
                         },
@@ -108,6 +142,7 @@ private data class HomeOpenedPlaylist(
 @Composable
 private fun HomeRecommendPlaylistsScreen(
     activity: MainActivity,
+    isActiveOnScreenFlow: StateFlow<Boolean>,
     onOpenSettings: () -> Unit,
     onOpenHub: () -> Unit,
 ) {
@@ -116,18 +151,25 @@ private fun HomeRecommendPlaylistsScreen(
     val favorites by MusicDlLocalStore.favorites.collectAsState()
     val savedTracks by MusicDlLocalStore.savedTracks.collectAsState()
     val downloadingKeys by MusicDlLocalStore.downloadingKeys.collectAsState()
+    val isActiveOnScreen by isActiveOnScreenFlow.collectAsState()
+    val playerExpanded by activity.playerBottomSheet.isExpandedState.collectAsState()
     val favKeys = remember(favorites) { favorites.map { it.uniqueKey }.toSet() }
 
     // 0 = 每日推荐, 1 = 服务端歌单, 2 = 账号歌单
     var mode by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var playlistCards by remember { mutableStateOf<List<MusicDlPlaylistCard>>(emptyList()) }
+    var sourceTabs by remember { mutableStateOf<List<MusicDlPlaylistSourceTab>>(emptyList()) }
+    var selectedSource by remember { mutableStateOf("all") }
     var serverCollections by remember { mutableStateOf<List<MusicDlCollection>>(emptyList()) }
     var openedPlaylist by remember { mutableStateOf<HomeOpenedPlaylist?>(null) }
     var openingDetail by remember { mutableStateOf(false) }
     var songForPlaylist by remember { mutableStateOf<MusicDlSong?>(null) }
     var songForQuality by remember { mutableStateOf<MusicDlSong?>(null) }
+
+    BackHandler(enabled = openedPlaylist != null && isActiveOnScreen && !playerExpanded) {
+        openedPlaylist = null
+    }
 
     fun loadData(targetMode: Int) {
         if (!MusicDlPrefs.isConfigured(context)) return
@@ -136,8 +178,13 @@ private fun HomeRecommendPlaylistsScreen(
         scope.launch {
             when (targetMode) {
                 0 -> {
-                    MusicDlClient.getRecommendPlaylists(context)
-                        .onSuccess { playlistCards = it }
+                    MusicDlClient.getRecommendPlaylistTabs(context)
+                        .onSuccess { tabs ->
+                            sourceTabs = tabs
+                            if (selectedSource != "all" && tabs.none { it.source == selectedSource }) {
+                                selectedSource = "all"
+                            }
+                        }
                         .onFailure { errorMsg = it.message ?: "加载推荐歌单失败" }
                 }
                 1 -> {
@@ -146,8 +193,13 @@ private fun HomeRecommendPlaylistsScreen(
                         .onFailure { errorMsg = it.message ?: "加载服务端歌单失败" }
                 }
                 2 -> {
-                    MusicDlClient.getUserPlaylists(context)
-                        .onSuccess { playlistCards = it }
+                    MusicDlClient.getUserPlaylistTabs(context)
+                        .onSuccess { tabs ->
+                            sourceTabs = tabs
+                            if (selectedSource != "all" && tabs.none { it.source == selectedSource }) {
+                                selectedSource = "all"
+                            }
+                        }
                         .onFailure { errorMsg = it.message ?: "加载账号歌单失败" }
                 }
             }
@@ -156,7 +208,19 @@ private fun HomeRecommendPlaylistsScreen(
     }
 
     LaunchedEffect(mode) {
+        selectedSource = "all"
         loadData(mode)
+    }
+
+    val activeSourceTab = remember(sourceTabs, selectedSource) {
+        if (selectedSource == "all") null else sourceTabs.firstOrNull { it.source == selectedSource }
+    }
+    val visiblePlaylistCards = remember(sourceTabs, selectedSource) {
+        if (selectedSource == "all") {
+            MusicDlClient.interleavePlaylistTabs(sourceTabs)
+        } else {
+            sourceTabs.firstOrNull { it.source == selectedSource }?.playlists.orEmpty()
+        }
     }
 
     fun requestSave(song: MusicDlSong) {
@@ -306,6 +370,33 @@ private fun HomeRecommendPlaylistsScreen(
                         Icon(Icons.Filled.Refresh, contentDescription = "刷新推荐歌单")
                     }
                 }
+                if ((mode == 0 || mode == 2) && sourceTabs.size > 1) {
+                    val totalCount = remember(sourceTabs) { sourceTabs.sumOf { it.playlists.size } }
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "all") {
+                            FilterChip(
+                                selected = selectedSource == "all",
+                                onClick = { selectedSource = "all" },
+                                label = { Text("全部 ($totalCount)") }
+                            )
+                        }
+                        items(sourceTabs, key = { it.source }) { tab ->
+                            val shortName = MusicDlClient.sourceDisplayName(tab.source)
+                            val countSuffix = if (tab.playlists.isNotEmpty()) " ${tab.playlists.size}" else ""
+                            FilterChip(
+                                selected = selectedSource == tab.source,
+                                onClick = { selectedSource = tab.source },
+                                label = { Text("$shortName$countSuffix") }
+                            )
+                        }
+                    }
+                }
                 HorizontalDivider()
 
                 when {
@@ -379,9 +470,27 @@ private fun HomeRecommendPlaylistsScreen(
                             }
                         }
                     }
-                    playlistCards.isEmpty() -> {
+                    activeSourceTab != null && activeSourceTab.error.isNotBlank() && visiblePlaylistCards.isEmpty() -> {
                         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                            Text("暂无推荐歌单，请先在设置中登录 music-dl", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "${MusicDlClient.sourceDisplayName(activeSourceTab.source)}：${activeSourceTab.error}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = { loadData(mode) }) { Text("重新加载") }
+                            }
+                        }
+                    }
+                    visiblePlaylistCards.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                if (selectedSource == "all") "暂无推荐歌单，请先在设置中登录 music-dl"
+                                else "${MusicDlClient.sourceDisplayName(selectedSource)} 暂无歌单",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     else -> {
@@ -392,10 +501,10 @@ private fun HomeRecommendPlaylistsScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(playlistCards, key = { "${it.source}:${it.id}" }) { card ->
+                            items(visiblePlaylistCards, key = { "${it.source}:${it.id}" }) { card ->
                                 RecommendPlaylistGridCard(
                                     name = card.name,
-                                    badge = card.source,
+                                    badge = MusicDlClient.sourceDisplayName(card.source),
                                     subtitle = buildString {
                                         if (card.creator.isNotBlank()) append(card.creator)
                                         if (card.trackCount > 0) {
@@ -411,7 +520,7 @@ private fun HomeRecommendPlaylistsScreen(
                                                 .onSuccess { songs ->
                                                     openedPlaylist = HomeOpenedPlaylist(
                                                         title = card.name,
-                                                        subtitle = "${card.source} · 共 ${songs.size} 首",
+                                                        subtitle = "${MusicDlClient.sourceDisplayName(card.source)} · 共 ${songs.size} 首",
                                                         songs = songs,
                                                         importCard = card
                                                     )

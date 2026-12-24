@@ -183,6 +183,14 @@ data class MusicDlPlaylistCard(
     val description: String = "",
 )
 
+data class MusicDlPlaylistSourceTab(
+    val source: String,
+    val label: String,
+    val count: Int,
+    val playlists: List<MusicDlPlaylistCard>,
+    val error: String = "",
+)
+
 data class MusicDlQualityOption(
     val value: String,
     val label: String,

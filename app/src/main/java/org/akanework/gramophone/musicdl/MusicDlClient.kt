@@ -594,7 +594,7 @@ object MusicDlClient {
         }
     }
 
-    suspend fun getRecommendPlaylists(context: Context): Result<List<MusicDlPlaylistCard>> =
+    suspend fun getRecommendPlaylistTabs(context: Context): Result<List<MusicDlPlaylistSourceTab>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val base = baseUrl(context)
@@ -605,11 +605,14 @@ object MusicDlClient {
                 if (code !in 200..299) {
                     throw IOException("获取推荐歌单失败 (HTTP $code)")
                 }
-                parsePlaylistsFromHtml(html)
+                parsePlaylistSourceTabsFromHtml(html)
             }
         }
 
-    suspend fun getUserPlaylists(context: Context): Result<List<MusicDlPlaylistCard>> =
+    suspend fun getRecommendPlaylists(context: Context): Result<List<MusicDlPlaylistCard>> =
+        getRecommendPlaylistTabs(context).map { tabs -> interleavePlaylistTabs(tabs) }
+
+    suspend fun getUserPlaylistTabs(context: Context): Result<List<MusicDlPlaylistSourceTab>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val base = baseUrl(context)
@@ -620,9 +623,12 @@ object MusicDlClient {
                 if (code !in 200..299) {
                     throw IOException("获取平台个人歌单失败 (HTTP $code)")
                 }
-                parsePlaylistsFromHtml(html)
+                parsePlaylistSourceTabsFromHtml(html)
             }
         }
+
+    suspend fun getUserPlaylists(context: Context): Result<List<MusicDlPlaylistCard>> =
+        getUserPlaylistTabs(context).map { tabs -> interleavePlaylistTabs(tabs) }
 
     suspend fun getPlaylistSongs(
         context: Context,
@@ -762,9 +768,94 @@ object MusicDlClient {
         return result
     }
 
+    fun sourceDisplayName(source: String): String = when (source.trim().lowercase()) {
+        "netease" -> "网易云"
+        "qq" -> "QQ音乐"
+        "kugou" -> "酷狗"
+        "kuwo" -> "酷我"
+        "spotify" -> "Spotify"
+        "soda" -> "汽水"
+        "bilibili" -> "B站"
+        "joox" -> "JOOX"
+        "migu" -> "咪咕"
+        else -> source.trim().ifBlank { "未知" }
+    }
+
+    fun interleavePlaylistTabs(tabs: List<MusicDlPlaylistSourceTab>): List<MusicDlPlaylistCard> {
+        if (tabs.isEmpty()) return emptyList()
+        if (tabs.size == 1) return tabs[0].playlists
+        val out = ArrayList<MusicDlPlaylistCard>()
+        val seen = HashSet<String>()
+        val maxLen = tabs.maxOfOrNull { it.playlists.size } ?: 0
+        for (i in 0 until maxLen) {
+            for (tab in tabs) {
+                val card = tab.playlists.getOrNull(i) ?: continue
+                if (seen.add("${card.source}:${card.id}")) {
+                    out.add(card)
+                }
+            }
+        }
+        return out
+    }
+
+    fun parsePlaylistSourceTabsFromHtml(html: String): List<MusicDlPlaylistSourceTab> {
+        val doc = Jsoup.parse(html)
+        val tabButtons = doc.select(".category-source-tab")
+        val tabs = ArrayList<MusicDlPlaylistSourceTab>()
+        val seenSources = HashSet<String>()
+
+        if (tabButtons.isNotEmpty()) {
+            for (btn in tabButtons) {
+                val targetId = btn.attr("data-target").trim()
+                val panel = if (targetId.isNotBlank()) doc.getElementById(targetId) else null
+                val cards = if (panel != null) parsePlaylistCardsFromElements(panel.select("div.playlist-card")) else emptyList()
+                val inferredSource = targetId.substringAfterLast('-', "").trim()
+                    .ifBlank { cards.firstOrNull()?.source.orEmpty() }
+                    .lowercase()
+                if (inferredSource.isBlank() || !seenSources.add(inferredSource)) continue
+                val rawLabel = btn.selectFirst(".category-source-tab-name")?.text()?.trim().orEmpty()
+                val label = rawLabel.ifBlank { sourceDisplayName(inferredSource) }
+                val count = btn.selectFirst(".category-source-tab-count")?.text()?.trim()?.toIntOrNull()
+                    ?: cards.size
+                val errText = panel?.selectFirst(".category-source-empty.error")?.text()?.trim().orEmpty()
+                tabs.add(
+                    MusicDlPlaylistSourceTab(
+                        source = inferredSource,
+                        label = label,
+                        count = count,
+                        playlists = cards,
+                        error = errText,
+                    )
+                )
+            }
+        }
+
+        if (tabs.isNotEmpty()) return tabs
+
+        // Fallback: group flat playlist cards by source
+        val flat = parsePlaylistsFromHtml(html)
+        if (flat.isEmpty()) return emptyList()
+        val grouped = LinkedHashMap<String, MutableList<MusicDlPlaylistCard>>()
+        for (card in flat) {
+            val key = card.source.trim().lowercase().ifBlank { "other" }
+            grouped.getOrPut(key) { ArrayList() }.add(card)
+        }
+        return grouped.map { (src, list) ->
+            MusicDlPlaylistSourceTab(
+                source = src,
+                label = sourceDisplayName(src),
+                count = list.size,
+                playlists = list,
+            )
+        }
+    }
+
     fun parsePlaylistsFromHtml(html: String): List<MusicDlPlaylistCard> {
         val doc = Jsoup.parse(html)
-        val cards = doc.select("div.playlist-card")
+        return parsePlaylistCardsFromElements(doc.select("div.playlist-card"))
+    }
+
+    private fun parsePlaylistCardsFromElements(cards: org.jsoup.select.Elements): List<MusicDlPlaylistCard> {
         val result = ArrayList<MusicDlPlaylistCard>(cards.size)
         val seen = HashSet<String>()
         for (el in cards) {

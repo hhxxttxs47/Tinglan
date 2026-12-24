@@ -6,11 +6,13 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -118,6 +122,7 @@ private fun MusicDlHubScreen(
     val favorites by MusicDlLocalStore.favorites.collectAsState()
     val savedTracks by MusicDlLocalStore.savedTracks.collectAsState()
     val downloadingKeys by MusicDlLocalStore.downloadingKeys.collectAsState()
+    val playerExpanded by activity.playerBottomSheet.isExpandedState.collectAsState()
     val favKeys = remember(favorites) { favorites.map { it.uniqueKey }.toSet() }
 
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -127,13 +132,18 @@ private fun MusicDlHubScreen(
     var songForQuality by remember { mutableStateOf<MusicDlSong?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = openedPlaylist != null && !playerExpanded) {
+        openedPlaylist = null
+    }
+
     // Tab 1: Server Collections
     var collections by remember { mutableStateOf<List<MusicDlCollection>>(emptyList()) }
     var collectionsLoading by remember { mutableStateOf(false) }
     var collectionsError by remember { mutableStateOf<String?>(null) }
 
     // Tab 2: Discover (Recommend + User Playlists)
-    var discoverPlaylists by remember { mutableStateOf<List<MusicDlPlaylistCard>>(emptyList()) }
+    var discoverSourceTabs by remember { mutableStateOf<List<MusicDlPlaylistSourceTab>>(emptyList()) }
+    var discoverSelectedSource by remember { mutableStateOf("all") }
     var discoverMode by remember { mutableIntStateOf(0) } // 0=recommend, 1=user_playlists
     var discoverLoading by remember { mutableStateOf(false) }
     var discoverError by remember { mutableStateOf<String?>(null) }
@@ -178,12 +188,16 @@ private fun MusicDlHubScreen(
         discoverError = null
         scope.launch {
             val res = if (mode == 0) {
-                MusicDlClient.getRecommendPlaylists(context)
+                MusicDlClient.getRecommendPlaylistTabs(context)
             } else {
-                MusicDlClient.getUserPlaylists(context)
+                MusicDlClient.getUserPlaylistTabs(context)
             }
-            res.onSuccess { discoverPlaylists = it }
-                .onFailure { discoverError = it.message ?: "加载推荐歌单失败" }
+            res.onSuccess { tabs ->
+                discoverSourceTabs = tabs
+                if (discoverSelectedSource != "all" && tabs.none { it.source == discoverSelectedSource }) {
+                    discoverSelectedSource = "all"
+                }
+            }.onFailure { discoverError = it.message ?: "加载推荐歌单失败" }
             discoverLoading = false
         }
     }
@@ -192,7 +206,7 @@ private fun MusicDlHubScreen(
         if (!configured) return@LaunchedEffect
         if (selectedTab == 1 && collections.isEmpty() && !collectionsLoading) {
             loadCollections()
-        } else if (selectedTab == 2 && discoverPlaylists.isEmpty() && !discoverLoading) {
+        } else if (selectedTab == 2 && discoverSourceTabs.isEmpty() && !discoverLoading) {
             loadDiscover(discoverMode)
         }
     }
@@ -452,28 +466,64 @@ private fun MusicDlHubScreen(
                                             Button(onClick = { loadDiscover(0) }) { Text("每日推荐") }
                                             OutlinedButton(onClick = {
                                                 discoverMode = 1
+                                                discoverSelectedSource = "all"
                                                 loadDiscover(1)
                                             }) { Text("已登录账号歌单") }
                                         } else {
                                             OutlinedButton(onClick = {
                                                 discoverMode = 0
+                                                discoverSelectedSource = "all"
                                                 loadDiscover(0)
                                             }) { Text("每日推荐") }
                                             Button(onClick = { loadDiscover(1) }) { Text("已登录账号歌单") }
                                         }
                                     }
+                                    if (discoverSourceTabs.size > 1) {
+                                        val totalCount = remember(discoverSourceTabs) { discoverSourceTabs.sumOf { it.playlists.size } }
+                                        LazyRow(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 8.dp),
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            item(key = "all") {
+                                                FilterChip(
+                                                    selected = discoverSelectedSource == "all",
+                                                    onClick = { discoverSelectedSource = "all" },
+                                                    label = { Text("全部 ($totalCount)") }
+                                                )
+                                            }
+                                            items(discoverSourceTabs, key = { it.source }) { tab ->
+                                                val shortName = MusicDlClient.sourceDisplayName(tab.source)
+                                                val countSuffix = if (tab.playlists.isNotEmpty()) " ${tab.playlists.size}" else ""
+                                                FilterChip(
+                                                    selected = discoverSelectedSource == tab.source,
+                                                    onClick = { discoverSelectedSource = tab.source },
+                                                    label = { Text("$shortName$countSuffix") }
+                                                )
+                                            }
+                                        }
+                                    }
                                     HorizontalDivider()
+                                    val visibleDiscover = remember(discoverSourceTabs, discoverSelectedSource) {
+                                        if (discoverSelectedSource == "all") {
+                                            MusicDlClient.interleavePlaylistTabs(discoverSourceTabs)
+                                        } else {
+                                            discoverSourceTabs.firstOrNull { it.source == discoverSelectedSource }?.playlists.orEmpty()
+                                        }
+                                    }
                                     when {
                                         discoverLoading -> LoadingView("正在加载歌单...")
                                         discoverError != null -> ErrorRetryView(discoverError!!, onRetry = { loadDiscover(discoverMode) }, onOpenSettings = onOpenSettings)
-                                        discoverPlaylists.isEmpty() -> EmptyHintView("暂无歌单", "可切换渠道或在服务端配置对应平台 Cookie。")
+                                        visibleDiscover.isEmpty() -> EmptyHintView("暂无歌单", "可切换渠道或在服务端配置对应平台 Cookie。")
                                         else -> {
                                             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                                items(discoverPlaylists, key = { "${it.source}:${it.id}" }) { card ->
+                                                items(visibleDiscover, key = { "${it.source}:${it.id}" }) { card ->
                                                     CollectionCardRow(
                                                         name = card.name,
                                                         subtitle = buildString {
-                                                            append(card.source)
+                                                            append(MusicDlClient.sourceDisplayName(card.source))
                                                             if (card.creator.isNotBlank()) append(" · ").append(card.creator)
                                                             if (card.trackCount > 0) append(" · ${card.trackCount} 首")
                                                         },

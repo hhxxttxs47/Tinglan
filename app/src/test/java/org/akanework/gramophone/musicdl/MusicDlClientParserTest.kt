@@ -82,4 +82,68 @@ class MusicDlClientParserTest {
         assertEquals("abc.123", parsed["auth_session"])
         assertEquals("xyz.456", parsed["music_dl_session"])
     }
+
+    @Test
+    fun parsePlaylistSourceTabsFromHtml_extractsAllFourPlatformsAndInterleaves() {
+        val html = """
+            <section class="category-panel playlist-tabs-panel" data-tabs-id="recommend">
+              <div class="category-source-tabs" role="tablist">
+                <button class="category-source-tab is-active" data-target="playlist-tabs-recommend-netease">
+                  <span class="category-source-tab-name">网易云音乐</span>
+                  <span class="category-source-tab-count">2</span>
+                </button>
+                <button class="category-source-tab" data-target="playlist-tabs-recommend-qq">
+                  <span class="category-source-tab-name">QQ音乐</span>
+                  <span class="category-source-tab-count">1</span>
+                </button>
+                <button class="category-source-tab" data-target="playlist-tabs-recommend-kugou">
+                  <span class="category-source-tab-name">酷狗音乐</span>
+                  <span class="category-source-tab-count">1</span>
+                </button>
+                <button class="category-source-tab" data-target="playlist-tabs-recommend-kuwo">
+                  <span class="category-source-tab-name">酷我音乐</span>
+                  <span class="category-source-tab-count">0</span>
+                </button>
+              </div>
+              <div class="category-source-panels">
+                <div class="category-source-panel is-active" id="playlist-tabs-recommend-netease">
+                  <div class="playlist-card">
+                    <div class="playlist-title">网易云推荐1</div>
+                    <button data-external-id="n1" data-source="netease" data-name="网易云推荐1" data-track-count="30"></button>
+                  </div>
+                  <div class="playlist-card">
+                    <div class="playlist-title">网易云推荐2</div>
+                    <button data-external-id="n2" data-source="netease" data-name="网易云推荐2" data-track-count="20"></button>
+                  </div>
+                </div>
+                <div class="category-source-panel" id="playlist-tabs-recommend-qq">
+                  <div class="playlist-card">
+                    <div class="playlist-title">QQ推荐1</div>
+                    <button data-external-id="q1" data-source="qq" data-name="QQ推荐1" data-track-count="50"></button>
+                  </div>
+                </div>
+                <div class="category-source-panel" id="playlist-tabs-recommend-kugou">
+                  <div class="playlist-card">
+                    <div class="playlist-title">酷狗推荐1</div>
+                    <button data-external-id="k1" data-source="kugou" data-name="酷狗推荐1" data-track-count="18"></button>
+                  </div>
+                </div>
+                <div class="category-source-panel" id="playlist-tabs-recommend-kuwo">
+                  <div class="category-source-empty error">暂时无法获取</div>
+                </div>
+              </div>
+            </section>
+        """.trimIndent()
+
+        val tabs = MusicDlClient.parsePlaylistSourceTabsFromHtml(html)
+        assertEquals(4, tabs.size)
+        assertEquals(listOf("netease", "qq", "kugou", "kuwo"), tabs.map { it.source })
+        assertEquals(2, tabs[0].playlists.size)
+        assertEquals(1, tabs[1].playlists.size)
+        assertEquals(1, tabs[2].playlists.size)
+        assertEquals("暂时无法获取", tabs[3].error)
+
+        val mixed = MusicDlClient.interleavePlaylistTabs(tabs)
+        assertEquals(listOf("netease", "qq", "kugou", "netease"), mixed.map { it.source })
+    }
 }
