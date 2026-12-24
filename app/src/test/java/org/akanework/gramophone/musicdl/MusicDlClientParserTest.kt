@@ -146,4 +146,13 @@ class MusicDlClientParserTest {
         val mixed = MusicDlClient.interleavePlaylistTabs(tabs)
         assertEquals(listOf("netease", "qq", "kugou", "netease"), mixed.map { it.source })
     }
+
+    @Test
+    fun normalizeRelativeDir_sanitizesCustomPaths() {
+        assertEquals("Music/music-dl", MusicDlPrefs.normalizeRelativeDir(""))
+        assertEquals("Music/听澜", MusicDlPrefs.normalizeRelativeDir("听澜"))
+        assertEquals("Music/Tinglan/Lossless", MusicDlPrefs.normalizeRelativeDir("/sdcard/Music/Tinglan/Lossless/"))
+        assertEquals("Download/MyMusic", MusicDlPrefs.normalizeRelativeDir("download\\MyMusic"))
+        assertEquals("Music/Safe", MusicDlPrefs.normalizeRelativeDir("../Safe"))
+    }
 }

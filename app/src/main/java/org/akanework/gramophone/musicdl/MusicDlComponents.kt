@@ -1,6 +1,8 @@
 package org.akanework.gramophone.musicdl
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,15 +25,19 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -446,6 +453,125 @@ fun DownloadQualityDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@Composable
+fun DownloadDirectoryDialog(
+    onDismiss: () -> Unit,
+    onChanged: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    var relativeInput by remember { mutableStateOf(MusicDlPrefs.getDownloadRelativeDir(context)) }
+    val currentDisplay = remember(MusicDlPrefs.downloadDirVersion.collectAsState().value) {
+        MusicDlPrefs.getDownloadDirDisplayPath(context)
+    }
+    val presets = remember {
+        listOf(
+            "Music/music-dl",
+            "Music/听澜",
+            "Download/Tinglan",
+        )
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            MusicDlPrefs.setDownloadTreeUri(context, uri)
+            val label = MusicDlPrefs.getDownloadDirDisplayPath(context)
+            Toast.makeText(context, "下载目录已设为：$label", Toast.LENGTH_SHORT).show()
+            onChanged()
+            onDismiss()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("自定义下载目录") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "当前目录：$currentDisplay",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Button(
+                    onClick = {
+                        runCatching {
+                            folderPicker.launch(MusicDlPrefs.getDownloadTreeUri(context))
+                        }.onFailure {
+                            Toast.makeText(context, "当前设备不支持系统文件夹选择器，可使用下方路径设置", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("从系统选择任意文件夹（推荐）")
+                }
+
+                HorizontalDivider()
+
+                Text(
+                    text = "或输入/选择快捷相对路径：",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(presets) { preset ->
+                        FilterChip(
+                            selected = relativeInput.equals(preset, ignoreCase = true) &&
+                                MusicDlPrefs.getDownloadTreeUri(context) == null,
+                            onClick = { relativeInput = preset },
+                            label = { Text(preset) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = relativeInput,
+                    onValueChange = { relativeInput = it },
+                    label = { Text("相对目录（如 Music/听澜 或 Download/音乐）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            MusicDlPrefs.resetDownloadDir(context)
+                            Toast.makeText(context, "已恢复默认目录：Music/music-dl/", Toast.LENGTH_SHORT).show()
+                            onChanged()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("恢复默认")
+                    }
+                    Button(
+                        onClick = {
+                            MusicDlPrefs.setDownloadRelativeDir(context, relativeInput)
+                            val label = MusicDlPrefs.getDownloadDirDisplayPath(context)
+                            Toast.makeText(context, "下载目录已设为：$label", Toast.LENGTH_SHORT).show()
+                            onChanged()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("应用路径")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
         }
     )
 }

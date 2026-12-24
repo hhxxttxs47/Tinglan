@@ -1,8 +1,6 @@
 package org.akanework.gramophone.musicdl
 
-import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -71,7 +69,6 @@ import org.akanework.gramophone.logic.setMediaItemsWithTitle
 import org.akanework.gramophone.ui.GramophoneTheme
 import org.akanework.gramophone.ui.MainActivity
 import org.akanework.gramophone.ui.fragments.BaseFragment
-import java.io.File
 import java.util.Locale
 
 class MusicDlDownloadsTabFragment : BaseFragment(null) {
@@ -92,23 +89,19 @@ class MusicDlDownloadsTabFragment : BaseFragment(null) {
     }
 }
 
-private data class LocalSavedFile(
-    val file: File,
-    val title: String,
-    val artist: String,
-    val sizeBytes: Long,
-    val modifiedAt: Long,
-    val hasLrcFile: Boolean,
-)
-
 @Composable
 private fun DownloadsManagerScreen(activity: MainActivity) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tasks by MusicDlLocalStore.downloadTasks.collectAsState()
+    val downloadDirVersion by MusicDlPrefs.downloadDirVersion.collectAsState()
+    val downloadDirDisplay = remember(downloadDirVersion) {
+        MusicDlPrefs.getDownloadDirDisplayPath(context)
+    }
     var refreshTick by remember { mutableIntStateOf(0) }
-    var localFiles by remember { mutableStateOf<List<LocalSavedFile>>(emptyList()) }
+    var localFiles by remember { mutableStateOf<List<SavedAudioEntry>>(emptyList()) }
     var backfillingLyrics by remember { mutableStateOf(false) }
+    var showDirDialog by remember { mutableStateOf(false) }
 
     val activeTasks = remember(tasks) {
         tasks.filter { it.status == DownloadTaskStatus.DOWNLOADING }
@@ -120,13 +113,13 @@ private fun DownloadsManagerScreen(activity: MainActivity) {
         tasks.filter { it.status == DownloadTaskStatus.COMPLETED }
     }
 
-    LaunchedEffect(refreshTick, completedTasks.size, activeTasks.size) {
+    LaunchedEffect(refreshTick, downloadDirVersion, completedTasks.size, activeTasks.size) {
         localFiles = withContext(Dispatchers.IO) {
-            scanMusicDlDirectory()
+            MusicDlLocalStore.scanSavedAudioEntries(context)
         }
     }
 
-    fun playLocalFiles(files: List<LocalSavedFile>, startIndex: Int) {
+    fun playLocalFiles(files: List<SavedAudioEntry>, startIndex: Int) {
         val controller = activity.getPlayer()
         if (controller == null) {
             Toast.makeText(activity, "播放器服务尚未就绪", Toast.LENGTH_SHORT).show()
@@ -135,8 +128,8 @@ private fun DownloadsManagerScreen(activity: MainActivity) {
         if (files.isEmpty()) return
         val items = files.map { f ->
             MediaItem.Builder()
-                .setMediaId("local_musicdl:${f.file.absolutePath}")
-                .setUri(Uri.fromFile(f.file))
+                .setMediaId("local_musicdl:${f.id}")
+                .setUri(f.uri)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(f.title)
@@ -161,24 +154,36 @@ private fun DownloadsManagerScreen(activity: MainActivity) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.FolderOpen,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "保存目录：Music/music-dl/",
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showDirDialog = true }
+                        .padding(vertical = 2.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.FolderOpen,
+                        contentDescription = "更改下载目录",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Text(
-                        text = "下载中 ${activeTasks.size} · 本地已保存 ${localFiles.size} 首",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "保存目录：$downloadDirDisplay",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "点击更改目录 · 下载中 ${activeTasks.size} · 已保存 ${localFiles.size} 首",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (localFiles.isNotEmpty()) {
                     val missingLrcCount = localFiles.count { !it.hasLrcFile }
@@ -214,6 +219,9 @@ private fun DownloadsManagerScreen(activity: MainActivity) {
                         Text("全部播放")
                     }
                 }
+                TextButton(onClick = { showDirDialog = true }) {
+                    Text("改目录")
+                }
                 IconButton(onClick = {
                     refreshTick++
                     activity.updateLibrary()
@@ -236,7 +244,7 @@ private fun DownloadsManagerScreen(activity: MainActivity) {
                 ) {
                     Text("暂无下载任务", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "在搜索页、推荐歌单或播放页点击下载图标，即可实时查看下载进度并保存到 Music/music-dl/。",
+                        "在搜索页、推荐歌单或播放页点击下载图标，即可实时查看下载进度并保存到 $downloadDirDisplay。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -281,7 +289,7 @@ private fun DownloadsManagerScreen(activity: MainActivity) {
                     item {
                         SectionHeader("已保存到本地 (${localFiles.size})")
                     }
-                    itemsIndexed(localFiles, key = { _, f -> f.file.absolutePath }) { idx, item ->
+                    itemsIndexed(localFiles, key = { _, f -> f.id }) { idx, item ->
                         LocalSavedFileRow(
                             item = item,
                             onPlay = { playLocalFiles(localFiles, idx) }
@@ -337,6 +345,16 @@ private fun DownloadsManagerScreen(activity: MainActivity) {
                 item { Spacer(Modifier.height(112.dp)) }
             }
         }
+    }
+
+    if (showDirDialog) {
+        DownloadDirectoryDialog(
+            onDismiss = { showDirDialog = false },
+            onChanged = {
+                refreshTick++
+                activity.updateLibrary()
+            }
+        )
     }
 }
 
@@ -465,7 +483,7 @@ private fun FailedDownloadRow(
 
 @Composable
 private fun LocalSavedFileRow(
-    item: LocalSavedFile,
+    item: SavedAudioEntry,
     onPlay: () -> Unit,
 ) {
     Row(
@@ -500,7 +518,7 @@ private fun LocalSavedFileRow(
             Text(
                 text = buildString {
                     if (item.artist.isNotBlank()) append(item.artist).append(" · ")
-                    append(item.file.extension.uppercase(Locale.US))
+                    append(item.extension.uppercase(Locale.US))
                     append(" · ")
                     append(formatSize(item.sizeBytes))
                     append(if (item.hasLrcFile) " · 含 .lrc" else " · 仅内嵌歌词")
@@ -518,42 +536,6 @@ private fun LocalSavedFileRow(
             modifier = Modifier.size(18.dp)
         )
     }
-}
-
-private fun scanMusicDlDirectory(): List<LocalSavedFile> {
-    @Suppress("DEPRECATION")
-    val dir = File(
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-        "music-dl"
-    )
-    if (!dir.exists() || !dir.isDirectory) return emptyList()
-    val audioExts = setOf("mp3", "flac", "m4a", "ogg", "wav", "aac", "opus")
-    return dir.listFiles()
-        .orEmpty()
-        .filter { f ->
-            f.isFile &&
-                !f.name.startsWith(".") &&
-                f.extension.lowercase(Locale.US) in audioExts &&
-                f.length() > 0L
-        }
-        .sortedByDescending { it.lastModified() }
-        .map { f ->
-            val base = f.nameWithoutExtension
-            val parts = base.split(" - ", limit = 2)
-            val (artist, title) = if (parts.size == 2) {
-                parts[0].trim() to parts[1].trim()
-            } else {
-                "" to base
-            }
-            LocalSavedFile(
-                file = f,
-                title = title,
-                artist = artist,
-                sizeBytes = f.length(),
-                modifiedAt = f.lastModified(),
-                hasLrcFile = MusicDlLocalStore.hasSidecarLrc(f),
-            )
-        }
 }
 
 private fun formatSize(bytes: Long): String {

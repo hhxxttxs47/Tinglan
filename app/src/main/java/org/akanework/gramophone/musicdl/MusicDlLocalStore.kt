@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,20 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Locale
+
+data class SavedAudioEntry(
+    val id: String,
+    val uri: Uri,
+    val displayName: String,
+    val title: String,
+    val artist: String,
+    val extension: String,
+    val sizeBytes: Long,
+    val modifiedAt: Long,
+    val hasLrcFile: Boolean,
+    val realFile: File? = null,
+)
 
 object MusicDlLocalStore {
     private const val FAVORITES_FILE = "musicdl_favorites.json"
@@ -257,44 +272,70 @@ object MusicDlLocalStore {
                     )
                 }
 
-                val savedUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                        put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
-                        put(MediaStore.Audio.Media.TITLE, song.name)
-                        if (song.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, song.artist)
-                        if (song.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, song.album)
-                        put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/music-dl")
-                        put(MediaStore.Audio.Media.IS_PENDING, 1)
-                    }
-                    val resolver = appCtx.contentResolver
-                    val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IOException("无法创建本地媒体文件")
-                    try {
-                        resolver.openOutputStream(uri)?.use { out ->
-                            copyWithProgress(body.byteStream(), out, onProgress)
-                        } ?: throw IOException("无法写入本地媒体文件")
-                        values.clear()
-                        values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                        resolver.update(uri, values, null, null)
-                        uri
-                    } catch (e: Exception) {
-                        resolver.delete(uri, null, null)
-                        throw e
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    val dir = File(
-                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                        "music-dl"
+                val customTreeUri = MusicDlPrefs.getDownloadTreeUri(appCtx)
+                val savedUri = if (customTreeUri != null) {
+                    saveAudioToSafTree(
+                        context = appCtx,
+                        treeUri = customTreeUri,
+                        fileName = fileName,
+                        mimeType = mimeType,
+                        input = body.byteStream(),
+                        onProgress = onProgress,
                     )
-                    if (!dir.exists()) dir.mkdirs()
-                    val outFile = File(dir, fileName)
-                    FileOutputStream(outFile).use { out ->
-                        copyWithProgress(body.byteStream(), out, onProgress)
+                } else {
+                    val relDir = MusicDlPrefs.getDownloadRelativeDir(appCtx)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val useDownloadsCollection = relDir.startsWith("Download", ignoreCase = true)
+                        val collection = if (useDownloadsCollection) {
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                        } else {
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                        }
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                            if (!useDownloadsCollection) {
+                                put(MediaStore.Audio.Media.TITLE, song.name)
+                                if (song.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, song.artist)
+                                if (song.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, song.album)
+                            }
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, relDir)
+                            put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        }
+                        val resolver = appCtx.contentResolver
+                        val uri = resolver.insert(collection, values)
+                            ?: throw IOException("无法在 $relDir 创建本地媒体文件")
+                        try {
+                            resolver.openOutputStream(uri)?.use { out ->
+                                copyWithProgress(body.byteStream(), out, onProgress)
+                            } ?: throw IOException("无法写入本地媒体文件")
+                            values.clear()
+                            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                            if (useDownloadsCollection) {
+                                val realFile = File(MusicDlPrefs.getRelativeDirFile(appCtx), fileName)
+                                MediaScannerConnection.scanFile(
+                                    appCtx,
+                                    arrayOf(realFile.absolutePath),
+                                    arrayOf(mimeType),
+                                    null
+                                )
+                            }
+                            uri
+                        } catch (e: Exception) {
+                            resolver.delete(uri, null, null)
+                            throw e
+                        }
+                    } else {
+                        val dir = MusicDlPrefs.getRelativeDirFile(appCtx)
+                        if (!dir.exists()) dir.mkdirs()
+                        val outFile = File(dir, fileName)
+                        FileOutputStream(outFile).use { out ->
+                            copyWithProgress(body.byteStream(), out, onProgress)
+                        }
+                        MediaScannerConnection.scanFile(appCtx, arrayOf(outFile.absolutePath), arrayOf(mimeType), null)
+                        Uri.fromFile(outFile)
                     }
-                    MediaScannerConnection.scanFile(appCtx, arrayOf(outFile.absolutePath), arrayOf(mimeType), null)
-                    Uri.fromFile(outFile)
                 }
 
                 if (MusicDlPrefs.isSaveLrcEnabled(appCtx)) {
@@ -391,28 +432,210 @@ object MusicDlLocalStore {
         return sibling.exists() && sibling.length() > 0L
     }
 
+    private val audioExtensions = setOf("mp3", "flac", "m4a", "ogg", "wav", "aac", "opus")
+
+    private fun findChildDocumentUri(
+        context: Context,
+        treeUri: Uri,
+        displayName: String,
+    ): Uri? {
+        val resolver = context.contentResolver
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        )
+        resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            while (cursor.moveToNext()) {
+                val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                if (name.equals(displayName, ignoreCase = true) && idIdx >= 0) {
+                    val docId = cursor.getString(idIdx)
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun saveAudioToSafTree(
+        context: Context,
+        treeUri: Uri,
+        fileName: String,
+        mimeType: String,
+        input: InputStream,
+        onProgress: (Long) -> Unit,
+    ): Uri {
+        val resolver = context.contentResolver
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+        // Overwrite cleanly if exact same file already exists
+        findChildDocumentUri(context, treeUri, fileName)?.let { existing ->
+            runCatching { DocumentsContract.deleteDocument(resolver, existing) }
+        }
+        val docUri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, fileName)
+            ?: throw IOException("无法在自定义目录创建文件，请重新授权下载目录")
+        try {
+            resolver.openOutputStream(docUri, "w")?.use { out ->
+                copyWithProgress(input, out, onProgress)
+            } ?: throw IOException("无法写入自定义目录文件")
+            MusicDlPrefs.resolveTreeUriToFile(treeUri)?.let { realDir ->
+                val realFile = File(realDir, fileName)
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(realFile.absolutePath),
+                    arrayOf(mimeType),
+                    null
+                )
+            }
+            return docUri
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(resolver, docUri) }
+            throw e
+        }
+    }
+
+    private fun saveLrcToSafTree(
+        context: Context,
+        treeUri: Uri,
+        lrcFileName: String,
+        bytes: ByteArray,
+    ): Boolean = runCatching {
+        val resolver = context.contentResolver
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+        val existing = findChildDocumentUri(context, treeUri, lrcFileName)
+        val docUri = existing
+            ?: DocumentsContract.createDocument(resolver, parentDocUri, "application/octet-stream", lrcFileName)
+            ?: return@runCatching false
+        resolver.openOutputStream(docUri, "wt")?.use { out ->
+            out.write(bytes)
+            out.flush()
+        } ?: return@runCatching false
+        true
+    }.getOrDefault(false)
+
+    fun scanSavedAudioEntries(context: Context): List<SavedAudioEntry> {
+        val appCtx = context.applicationContext
+        val customTreeUri = MusicDlPrefs.getDownloadTreeUri(appCtx)
+        if (customTreeUri != null) {
+            val fromSaf = scanSafTreeDirectory(appCtx, customTreeUri)
+            if (fromSaf != null) return fromSaf
+        }
+        return scanLocalFileDirectory(MusicDlPrefs.getRelativeDirFile(appCtx))
+    }
+
+    private fun scanSafTreeDirectory(context: Context, treeUri: Uri): List<SavedAudioEntry>? = runCatching {
+        val resolver = context.contentResolver
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        val lrcBaseNames = HashSet<String>()
+        val rawAudio = ArrayList<Triple<Uri, String, Pair<Long, Long>>>()
+        val realDir = MusicDlPrefs.resolveTreeUriToFile(treeUri)
+
+        resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (cursor.moveToNext()) {
+                val docId = if (idIdx >= 0) cursor.getString(idIdx).orEmpty() else continue
+                val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else continue
+                val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR || name.startsWith(".")) continue
+                val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
+                val mod = if (modIdx >= 0) cursor.getLong(modIdx) else 0L
+                val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
+                if (ext == "lrc" && size > 0L) {
+                    lrcBaseNames.add(name.substringBeforeLast('.').lowercase(Locale.US))
+                } else if (ext in audioExtensions && size > 0L) {
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    rawAudio.add(Triple(docUri, name, size to mod))
+                }
+            }
+        } ?: return null
+
+        rawAudio.sortedByDescending { it.third.second }.map { (docUri, name, meta) ->
+            val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
+            val base = name.substringBeforeLast('.')
+            val parts = base.split(" - ", limit = 2)
+            val (artist, title) = if (parts.size == 2) {
+                parts[0].trim() to parts[1].trim()
+            } else {
+                "" to base
+            }
+            SavedAudioEntry(
+                id = docUri.toString(),
+                uri = docUri,
+                displayName = name,
+                title = title,
+                artist = artist,
+                extension = ext,
+                sizeBytes = meta.first,
+                modifiedAt = meta.second,
+                hasLrcFile = lrcBaseNames.contains(base.lowercase(Locale.US)),
+                realFile = realDir?.let { File(it, name) }?.takeIf { it.exists() },
+            )
+        }
+    }.getOrNull()
+
+    private fun scanLocalFileDirectory(dir: File): List<SavedAudioEntry> {
+        if (!dir.exists() || !dir.isDirectory) return emptyList()
+        return dir.listFiles()
+            .orEmpty()
+            .filter { f ->
+                f.isFile &&
+                    !f.name.startsWith(".") &&
+                    f.extension.lowercase(Locale.US) in audioExtensions &&
+                    f.length() > 0L
+            }
+            .sortedByDescending { it.lastModified() }
+            .map { f ->
+                val base = f.nameWithoutExtension
+                val parts = base.split(" - ", limit = 2)
+                val (artist, title) = if (parts.size == 2) {
+                    parts[0].trim() to parts[1].trim()
+                } else {
+                    "" to base
+                }
+                SavedAudioEntry(
+                    id = f.absolutePath,
+                    uri = Uri.fromFile(f),
+                    displayName = f.name,
+                    title = title,
+                    artist = artist,
+                    extension = f.extension.lowercase(Locale.US),
+                    sizeBytes = f.length(),
+                    modifiedAt = f.lastModified(),
+                    hasLrcFile = hasSidecarLrc(f),
+                    realFile = f,
+                )
+            }
+    }
+
     suspend fun backfillLyricsForSavedFiles(
         context: Context,
     ): Pair<Int, Int> = withContext(Dispatchers.IO) {
         ensureInitialized(context)
         val appCtx = context.applicationContext
-        @Suppress("DEPRECATION")
-        val dir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-            "music-dl"
-        )
-        if (!dir.exists() || !dir.isDirectory) return@withContext (0 to 0)
-        val audioExts = setOf("mp3", "flac", "m4a", "ogg", "wav", "aac", "opus")
-        val files = dir.listFiles().orEmpty().filter { f ->
-            f.isFile && !f.name.startsWith(".") && f.extension.lowercase() in audioExts && f.length() > 0L
-        }
-        val missing = files.filterNot { hasSidecarLrc(it) }
+        val entries = scanSavedAudioEntries(appCtx)
+        val missing = entries.filterNot { it.hasLrcFile }
         if (missing.isEmpty()) return@withContext (0 to 0)
 
         var success = 0
         val knownTasks = _downloadTasks.value
-        for (file in missing) {
-            val baseName = file.nameWithoutExtension
+        for (entry in missing) {
+            val baseName = entry.displayName.substringBeforeLast('.')
             val matchedTask = knownTasks.firstOrNull {
                 it.fileName.substringBeforeLast('.').equals(baseName, ignoreCase = true)
             }
@@ -448,13 +671,19 @@ object MusicDlLocalStore {
             getCachedLrcFile(context, baseName).writeBytes(bytes)
         }
 
-        // Strategy 1: direct write into /sdcard/Music/music-dl/<baseName>.lrc
+        // Strategy 0: Custom SAF folder (supports arbitrary directories & .lrc natively)
+        val customTreeUri = MusicDlPrefs.getDownloadTreeUri(context)
+        if (customTreeUri != null) {
+            if (saveLrcToSafTree(context, customTreeUri, "$baseName.lrc", bytes)) {
+                return true
+            }
+        }
+
+        val relDir = MusicDlPrefs.getDownloadRelativeDir(context)
+
+        // Strategy 1: direct write into configured relative directory
         val directOk = runCatching {
-            @Suppress("DEPRECATION")
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                "music-dl"
-            )
+            val dir = MusicDlPrefs.getRelativeDirFile(context)
             if (!dir.exists()) dir.mkdirs()
             val outFile = File(dir, "$baseName.lrc")
             outFile.writeBytes(bytes)
@@ -469,17 +698,17 @@ object MusicDlLocalStore {
             val candidates = listOf(
                 Triple(
                     MediaStore.Files.getContentUri("external"),
-                    "${Environment.DIRECTORY_MUSIC}/music-dl",
+                    relDir,
                     "audio/x-lrc"
                 ),
                 Triple(
                     MediaStore.Files.getContentUri("external"),
-                    "${Environment.DIRECTORY_MUSIC}/music-dl",
+                    relDir,
                     "application/octet-stream"
                 ),
                 Triple(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                    "${Environment.DIRECTORY_DOWNLOADS}/music-dl-lyrics",
+                    if (relDir.startsWith("Download", ignoreCase = true)) relDir else "${Environment.DIRECTORY_DOWNLOADS}/music-dl-lyrics",
                     "application/octet-stream"
                 )
             )

@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +79,11 @@ private fun MusicDlSettingsScreen(onBack: () -> Unit) {
     var downloadQuality by remember { mutableStateOf(MusicDlPrefs.getDownloadQuality(context)) }
     var askQualityOnSave by remember { mutableStateOf(MusicDlPrefs.isAskQualityOnSave(context)) }
     var showQualityPicker by remember { mutableStateOf(false) }
+    var showDirPicker by remember { mutableStateOf(false) }
+    val dirVersion by MusicDlPrefs.downloadDirVersion.collectAsState()
+    val downloadDirDisplay = remember(dirVersion) {
+        MusicDlPrefs.getDownloadDirDisplayPath(context)
+    }
 
     var testing by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
@@ -241,7 +247,7 @@ private fun MusicDlSettingsScreen(onBack: () -> Unit) {
             )
             SettingSwitchRow(
                 title = "保存时同步下载 .lrc 歌词",
-                subtitle = "在 Music/music-dl/ 目录保存同名歌词文件",
+                subtitle = "在下载保存目录中同步写入同名 .lrc 歌词文件",
                 checked = saveLrc,
                 onCheckedChange = {
                     saveLrc = it
@@ -274,6 +280,26 @@ private fun MusicDlSettingsScreen(onBack: () -> Unit) {
                     )
                 }
                 OutlinedButton(onClick = { showQualityPicker = true }) {
+                    Text("更改")
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showDirPicker = true }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(text = "下载保存目录", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = downloadDirDisplay,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                OutlinedButton(onClick = { showDirPicker = true }) {
                     Text("更改")
                 }
             }
@@ -317,6 +343,10 @@ private fun MusicDlSettingsScreen(onBack: () -> Unit) {
                 TextButton(onClick = { showQualityPicker = false }) { Text("关闭") }
             }
         )
+    }
+
+    if (showDirPicker) {
+        DownloadDirectoryDialog(onDismiss = { showDirPicker = false })
     }
 }
 

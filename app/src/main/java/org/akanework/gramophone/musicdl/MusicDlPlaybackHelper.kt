@@ -77,7 +77,8 @@ object MusicDlPlaybackHelper {
             }
             withContext(Dispatchers.Main) {
                 result.onSuccess {
-                    Toast.makeText(activity, "已保存到本地 Music/music-dl：${song.name}", Toast.LENGTH_SHORT).show()
+                    val dirLabel = MusicDlPrefs.getDownloadDirDisplayPath(activity)
+                    Toast.makeText(activity, "已保存到 $dirLabel：${song.name}", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
                     Toast.makeText(activity, "保存失败：${err.message}", Toast.LENGTH_LONG).show()
                 }

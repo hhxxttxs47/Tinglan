@@ -1,9 +1,17 @@
 package org.akanework.gramophone.musicdl
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.preference.PreferenceManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
+import java.io.File
 
 object MusicDlPrefs {
     private const val KEY_BASE_URL = "musicdl_base_url"
@@ -16,9 +24,15 @@ object MusicDlPrefs {
     private const val KEY_SAVE_LRC = "musicdl_save_lrc"
     private const val KEY_DOWNLOAD_QUALITY = "musicdl_download_quality"
     private const val KEY_ASK_QUALITY_ON_SAVE = "musicdl_ask_quality_on_save"
+    private const val KEY_DOWNLOAD_TREE_URI = "musicdl_download_tree_uri"
+    private const val KEY_DOWNLOAD_RELATIVE_DIR = "musicdl_download_relative_dir"
 
     const val DEFAULT_BASE_URL = ""
+    const val DEFAULT_DOWNLOAD_RELATIVE_DIR = "Music/music-dl"
     private const val DEFAULT_SOURCES = "netease,qq,kugou,kuwo,migu,bilibili,soda"
+
+    private val _downloadDirVersion = MutableStateFlow(0)
+    val downloadDirVersion: StateFlow<Int> = _downloadDirVersion.asStateFlow()
 
     private fun prefs(context: Context): SharedPreferences =
         PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
@@ -150,5 +164,119 @@ object MusicDlPrefs {
 
     fun setAskQualityOnSave(context: Context, ask: Boolean) {
         prefs(context).edit().putBoolean(KEY_ASK_QUALITY_ON_SAVE, ask).apply()
+    }
+
+    fun getDownloadTreeUri(context: Context): Uri? {
+        val raw = prefs(context).getString(KEY_DOWNLOAD_TREE_URI, "")?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        return runCatching { Uri.parse(raw) }.getOrNull()
+    }
+
+    fun setDownloadTreeUri(context: Context, uri: Uri?) {
+        val appCtx = context.applicationContext
+        if (uri == null) {
+            prefs(appCtx).edit().remove(KEY_DOWNLOAD_TREE_URI).apply()
+        } else {
+            runCatching {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                appCtx.contentResolver.takePersistableUriPermission(uri, flags)
+            }
+            prefs(appCtx).edit().putString(KEY_DOWNLOAD_TREE_URI, uri.toString()).apply()
+        }
+        _downloadDirVersion.value = _downloadDirVersion.value + 1
+    }
+
+    fun getDownloadRelativeDir(context: Context): String {
+        val raw = prefs(context).getString(KEY_DOWNLOAD_RELATIVE_DIR, DEFAULT_DOWNLOAD_RELATIVE_DIR).orEmpty()
+        return normalizeRelativeDir(raw)
+    }
+
+    fun setDownloadRelativeDir(context: Context, rawPath: String) {
+        val normalized = normalizeRelativeDir(rawPath)
+        prefs(context).edit()
+            .putString(KEY_DOWNLOAD_RELATIVE_DIR, normalized)
+            .remove(KEY_DOWNLOAD_TREE_URI)
+            .apply()
+        _downloadDirVersion.value = _downloadDirVersion.value + 1
+    }
+
+    fun resetDownloadDir(context: Context) {
+        prefs(context).edit()
+            .putString(KEY_DOWNLOAD_RELATIVE_DIR, DEFAULT_DOWNLOAD_RELATIVE_DIR)
+            .remove(KEY_DOWNLOAD_TREE_URI)
+            .apply()
+        _downloadDirVersion.value = _downloadDirVersion.value + 1
+    }
+
+    fun isCustomDownloadDir(context: Context): Boolean {
+        return getDownloadTreeUri(context) != null ||
+            !getDownloadRelativeDir(context).equals(DEFAULT_DOWNLOAD_RELATIVE_DIR, ignoreCase = true)
+    }
+
+    fun getDownloadDirDisplayPath(context: Context): String {
+        val treeUri = getDownloadTreeUri(context)
+        if (treeUri != null) {
+            return formatTreeUriDisplayPath(treeUri)
+        }
+        return "${getDownloadRelativeDir(context)}/"
+    }
+
+    fun resolveTreeUriToFile(uri: Uri): File? {
+        if (!"com.android.externalstorage.documents".equals(uri.authority, ignoreCase = true)) {
+            return null
+        }
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
+        if (!docId.startsWith("primary:", ignoreCase = true)) return null
+        val subPath = docId.substringAfter(':').trim('/')
+        @Suppress("DEPRECATION")
+        val root = Environment.getExternalStorageDirectory()
+        return if (subPath.isBlank()) root else File(root, subPath)
+    }
+
+    fun getRelativeDirFile(context: Context): File {
+        val rel = getDownloadRelativeDir(context)
+        @Suppress("DEPRECATION")
+        val root = Environment.getExternalStorageDirectory()
+        return File(root, rel)
+    }
+
+    internal fun normalizeRelativeDir(raw: String): String {
+        val cleaned = raw.trim()
+            .replace('\\', '/')
+            .removePrefix("/sdcard/")
+            .removePrefix("/storage/emulated/0/")
+            .trim('/')
+        if (cleaned.isBlank()) return DEFAULT_DOWNLOAD_RELATIVE_DIR
+        val segments = cleaned.split('/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "." && it != ".." }
+        if (segments.isEmpty()) return DEFAULT_DOWNLOAD_RELATIVE_DIR
+        val first = segments[0]
+        val allowedRoots = listOf("Music", "Download", "Audiobooks", "Podcasts", "Recordings")
+        val matchedRoot = allowedRoots.firstOrNull { it.equals(first, ignoreCase = true) }
+        return if (matchedRoot != null) {
+            (listOf(matchedRoot) + segments.drop(1)).joinToString("/")
+        } else {
+            (listOf("Music") + segments).joinToString("/")
+        }
+    }
+
+    internal fun formatTreeUriDisplayPath(uri: Uri): String {
+        val decoded = Uri.decode(uri.toString())
+        val treePart = decoded.substringAfter("/tree/", "")
+        if (treePart.isNotBlank()) {
+            val clean = treePart.substringBefore("/document/")
+            if (clean.startsWith("primary:", ignoreCase = true)) {
+                val sub = clean.substringAfter(':').trim('/')
+                return if (sub.isBlank()) "内部存储/" else "内部存储/$sub/"
+            }
+            if (clean.contains(':')) {
+                val vol = clean.substringBefore(':')
+                val sub = clean.substringAfter(':').trim('/')
+                return if (sub.isBlank()) "存储 ($vol)/" else "存储 ($vol)/$sub/"
+            }
+            return "$clean/"
+        }
+        return uri.lastPathSegment?.trim('/')?.let { "$it/" } ?: "自定义目录"
     }
 }
