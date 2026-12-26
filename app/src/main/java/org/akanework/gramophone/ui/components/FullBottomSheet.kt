@@ -583,29 +583,32 @@ class FullBottomSheet
             ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
         }
 
-        val colorSecondaryContainer =
-            MaterialColors.getColor(
-                context,
-                com.google.android.material.R.attr.colorSecondaryContainer,
-                -1
-            )
-        val colorSurface = MaterialColors.getColor(
+        val isInitNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val initMistBg = if (isInitNight) Color.parseColor("#18181B") else Color.parseColor("#E6E2E1")
+        val initInk = MaterialColors.getColor(
             context,
-            com.google.android.material.R.attr.colorSurface,
-            -1
+            com.google.android.material.R.attr.colorOnSurface,
+            if (isInitNight) Color.WHITE else Color.BLACK
         )
-        val backgroundProcessedColor = ColorUtils.getColor(
-            colorSurface,
-            ColorUtils.ColorType.COLOR_BACKGROUND_ELEVATED,
-            context
+        val initTrackFainted = androidx.core.graphics.ColorUtils.setAlphaComponent(
+            initInk,
+            if (isInitNight) 55 else 42
         )
-        val colorContrastFainted = ColorUtils.getColor(
-            colorSecondaryContainer,
-            ColorUtils.ColorType.COLOR_CONTRAST_FAINTED,
-            context
-        )
-        setBackgroundColor(backgroundProcessedColor)
-        bottomSheetFullSlider.trackInactiveTintList = ColorStateList.valueOf(colorContrastFainted)
+        val initPlayBg = if (isInitNight) Color.parseColor("#E4E4E8") else Color.parseColor("#5E5C5E")
+        val initPlayFg = if (isInitNight) Color.parseColor("#161618") else Color.WHITE
+        setBackgroundColor(initMistBg)
+        bottomSheetFullControllerButton.backgroundTintList = ColorStateList.valueOf(initPlayBg)
+        bottomSheetFullControllerButton.iconTint = ColorStateList.valueOf(initPlayFg)
+        bottomSheetFullSlider.trackInactiveTintList = ColorStateList.valueOf(initTrackFainted)
+        post {
+            bottomSheetFullLyricView.setBackgroundColor(initMistBg)
+            bottomSheetFullLyricView.updateTextColor(
+                androidx.core.graphics.ColorUtils.setAlphaComponent(initInk, 110),
+                initInk,
+                androidx.core.graphics.ColorUtils.setAlphaComponent(initInk, 210),
+            )
+        }
 
         activity.controllerViewModel.addRecreationalPlayerListener(activity.lifecycle, this) {
             firstTime = true
@@ -1139,25 +1142,36 @@ class FullBottomSheet
                 R.color.sl_fav_button
             )
 
-        val backgroundProcessedColor = ColorUtils.getColor(
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val dsoMistBase = if (isNight) Color.parseColor("#18181A") else Color.parseColor("#E4E0DF")
+        val rawElevated = ColorUtils.getColor(
             colorSurface,
             ColorUtils.ColorType.COLOR_BACKGROUND_ELEVATED,
             ctx
         )
+        val backgroundProcessedColor = androidx.core.graphics.ColorUtils.blendARGB(
+            dsoMistBase,
+            rawElevated,
+            0.35f
+        )
 
-        val colorContrastFainted = ColorUtils.getColor(
-            colorSecondaryContainer,
-            ColorUtils.ColorType.COLOR_CONTRAST_FAINTED,
-            ctx
+        // DsoMusic-style crisp ink title, solid charcoal play circle, and subtle mist contrast
+        val dsoInkPrimary = colorOnSurface
+        val dsoPlayBtnBg = if (isNight) Color.parseColor("#E4E4E8") else Color.parseColor("#5E5C5E")
+        val dsoPlayBtnFg = if (isNight) Color.parseColor("#161618") else Color.WHITE
+        val colorContrastFainted = androidx.core.graphics.ColorUtils.setAlphaComponent(
+            dsoInkPrimary,
+            if (isNight) 55 else 42
         )
 
         val lyricsTextColor = androidx.core.graphics.ColorUtils.compositeColors(
-            androidx.core.graphics.ColorUtils.setAlphaComponent(colorPrimary, 77),
+            androidx.core.graphics.ColorUtils.setAlphaComponent(dsoInkPrimary, 110),
             backgroundProcessedColor
         )
 
         val lyricsHighlightTlColor = androidx.core.graphics.ColorUtils.compositeColors(
-            androidx.core.graphics.ColorUtils.setAlphaComponent(colorPrimary, 200),
+            androidx.core.graphics.ColorUtils.setAlphaComponent(dsoInkPrimary, 210),
             backgroundProcessedColor
         )
 
@@ -1170,17 +1184,17 @@ class FullBottomSheet
 
             val primaryTransition = ValueAnimator.ofArgb(
                 bottomSheetFullTitle.textColors.defaultColor,
-                colorPrimary
+                dsoInkPrimary
             )
 
             val secondaryContainerTransition = ValueAnimator.ofArgb(
                 bottomSheetFullControllerButton.backgroundTintList!!.defaultColor,
-                colorSecondaryContainer
+                dsoPlayBtnBg
             )
 
             val onSecondaryContainerTransition = ValueAnimator.ofArgb(
                 bottomSheetFullControllerButton.iconTint.defaultColor,
-                colorOnSecondaryContainer
+                dsoPlayBtnFg
             )
 
             val colorContrastFaintedTransition = ValueAnimator.ofArgb(
@@ -1380,24 +1394,24 @@ class FullBottomSheet
             setBackgroundColor(backgroundProcessedColor)
             bottomSheetFullLyricView.setBackgroundColor(backgroundProcessedColor)
             bottomSheetFullTitle.setTextColor(
-                colorPrimary
+                dsoInkPrimary
             )
             bottomSheetFullSubtitle.setTextColor(
-                colorSecondary
+                colorOnSurfaceVariant
             )
             bottomSheetFullControllerButton.backgroundTintList =
-                ColorStateList.valueOf(colorSecondaryContainer)
+                ColorStateList.valueOf(dsoPlayBtnBg)
             bottomSheetFullControllerButton.iconTint =
-                ColorStateList.valueOf(colorOnSecondaryContainer)
+                ColorStateList.valueOf(dsoPlayBtnFg)
 
             bottomSheetFullSlider.thumbTintList =
-                ColorStateList.valueOf(colorPrimary)
+                ColorStateList.valueOf(dsoInkPrimary)
             bottomSheetFullSlider.trackActiveTintList =
-                ColorStateList.valueOf(colorPrimary)
+                ColorStateList.valueOf(dsoInkPrimary)
             bottomSheetFullSeekBar.progressTintList =
-                ColorStateList.valueOf(colorPrimary)
+                ColorStateList.valueOf(dsoInkPrimary)
             bottomSheetFullSeekBar.thumbTintList =
-                ColorStateList.valueOf(colorPrimary)
+                ColorStateList.valueOf(dsoInkPrimary)
             bottomSheetFullSlider.trackInactiveTintList =
                 ColorStateList.valueOf(colorContrastFainted)
             TextViewCompat.setCompoundDrawableTintList(
@@ -1409,7 +1423,7 @@ class FullBottomSheet
             )
             bottomSheetFullLyricView.updateTextColor(
                 lyricsTextColor,
-                colorPrimary,
+                dsoInkPrimary,
                 lyricsHighlightTlColor,
             )
 

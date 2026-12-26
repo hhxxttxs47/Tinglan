@@ -90,7 +90,7 @@ class MusicDlDownloadsTabFragment : BaseFragment(null) {
 }
 
 @Composable
-private fun DownloadsManagerScreen(activity: MainActivity) {
+internal fun DownloadsManagerScreen(activity: MainActivity) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tasks by MusicDlLocalStore.downloadTasks.collectAsState()

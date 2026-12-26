@@ -46,5 +46,6 @@
     <color name="md_theme_surfaceContainer">#191C22</color>
     <color name="md_theme_surfaceContainerHigh">#21252C</color>
     <color name="md_theme_surfaceContainerHighest">#2B3039</color>
+    <color name="dso_player_mist_bg">#18181B</color>
     <color name="splash_foreground_color">@color/md_theme_onSurfaceVariant</color>
 </resources>
