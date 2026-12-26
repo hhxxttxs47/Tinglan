@@ -1610,34 +1610,59 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         val currentIndex = player.currentMediaItemIndex
         val currentItem = player.currentMediaItem ?: return
         val remoteSong = MusicDlSong.fromMediaItem(currentItem) ?: return
-        val alreadySwitched = currentItem.mediaMetadata.extras?.getBoolean(MusicDlExtras.SWITCHED, false) == true
+        val triedSources = MusicDlSong.getTriedSources(currentItem).toMutableSet()
+        triedSources.add(remoteSong.source.trim().lowercase())
 
-        if (alreadySwitched) {
+        if (triedSources.size >= 4) {
             Toast.makeText(
                 applicationContext,
-                "播放失败：${remoteSong.name}（${remoteSong.source} 源不可用）",
-                Toast.LENGTH_SHORT
+                "已尝试多个音源均不可用：${remoteSong.name}，可点击播放器「换源」手动挑选",
+                Toast.LENGTH_LONG
             ).show()
             return
         }
 
         CoroutineScope(Dispatchers.IO).launch {
-            val switched = MusicDlClient.switchSource(applicationContext, remoteSong)
+            var switched: MusicDlSong? = MusicDlClient.switchSource(applicationContext, remoteSong)
+            if (switched == null ||
+                switched.source.trim().lowercase() in triedSources ||
+                MusicDlPlaybackHelper.isSuspectedTrialClip(switched.durationSec, remoteSong.durationSec)
+            ) {
+                val query = MusicDlPlaybackHelper.buildSwitchQuery(remoteSong.name, remoteSong.artist)
+                val remainingPlatforms = MusicDlPlaybackHelper.ALL_SWITCH_PLATFORMS
+                    .filter { it !in triedSources }
+                if (query.isNotBlank() && remainingPlatforms.isNotEmpty()) {
+                    val searchList = MusicDlClient.searchSongs(applicationContext, query, remainingPlatforms)
+                        .getOrNull()
+                        .orEmpty()
+                    val best = MusicDlPlaybackHelper.rankSwitchCandidates(searchList, remoteSong)
+                        .firstOrNull { it.song.source.trim().lowercase() !in triedSources && !it.suspectedTrial }
+                        ?.song
+                    if (best != null) {
+                        switched = best
+                    }
+                }
+            }
             withContext(Dispatchers.Main) {
                 val p = endedWorkaroundPlayer ?: return@withContext
                 if (switched != null && switched.uniqueKey != remoteSong.uniqueKey &&
+                    switched.source.trim().lowercase() !in triedSources &&
                     currentIndex in 0 until p.mediaItemCount
                 ) {
+                    val updatedTried = triedSources + switched.source.trim().lowercase()
                     val newItem = switched.toMediaItem(
                         streamUrl = MusicDlClient.buildStreamUrl(applicationContext, switched),
                         artworkUrl = MusicDlClient.resolveCoverUrl(applicationContext, switched.cover, switched.source),
-                        localUri = MusicDlLocalStore.getLocalUri(applicationContext, switched),
+                        localUri = null,
                         isFavorite = MusicDlLocalStore.isFavorite(applicationContext, switched),
-                        switched = true,
+                        switched = updatedTried.size >= 4,
+                        triedSources = updatedTried,
                     )
+                    val fromLabel = MusicDlClient.sourceDisplayName(remoteSong.source)
+                    val toLabel = MusicDlClient.sourceDisplayName(switched.source)
                     Toast.makeText(
                         applicationContext,
-                        "${remoteSong.source} 源不可用，已自动换源至 ${switched.source}",
+                        "$fromLabel 源不可用，已自动换源至 $toLabel（如仅试听可点换源手动选）",
                         Toast.LENGTH_SHORT
                     ).show()
                     p.replaceMediaItem(currentIndex, newItem)
@@ -1645,9 +1670,10 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                     p.prepare()
                     p.play()
                 } else {
+                    val fromLabel = MusicDlClient.sourceDisplayName(remoteSong.source)
                     Toast.makeText(
                         applicationContext,
-                        "当前音源(${remoteSong.source})无可用播放链接，请换其他音源试试",
+                        "当前音源($fromLabel)不可用，可点击播放器「换源」手动切换其他平台",
                         Toast.LENGTH_LONG
                     ).show()
                 }

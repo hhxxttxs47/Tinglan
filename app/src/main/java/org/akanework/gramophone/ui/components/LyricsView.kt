@@ -57,27 +57,10 @@ class LyricsView(context: Context, attrs: AttributeSet?) : FrameLayout(context, 
     var highlightTlTextColor = 0
         private set
     private var lyrics: SemanticLyrics? = null
-    private val fullPlayer by lazy { (parent.parent as ViewGroup)
-        .findViewById<FullBottomSheet>(R.id.full_player)!! }
+    var onVisibilityChanged: ((Boolean) -> Unit)? = null
+    var onDismissRequest: (() -> Unit)? = null
 
     init {
-        ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
-            val myInsets = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars()
-                        or WindowInsetsCompat.Type.displayCutout()
-            )
-            v.setPadding(myInsets.left, myInsets.top, myInsets.right, myInsets.bottom)
-            return@setOnApplyWindowInsetsListener WindowInsetsCompat.Builder(insets)
-                .setInsets(
-                    WindowInsetsCompat.Type.systemBars()
-                            or WindowInsetsCompat.Type.displayCutout(), Insets.NONE
-                )
-                .setInsetsIgnoringVisibility(
-                    WindowInsetsCompat.Type.systemBars()
-                            or WindowInsetsCompat.Type.displayCutout(), Insets.NONE
-                )
-                .build()
-        }
         createView()
     }
 
@@ -131,6 +114,10 @@ class LyricsView(context: Context, attrs: AttributeSet?) : FrameLayout(context, 
                 return (context as MainActivity).getPlayer()?.playbackParameters?.speed ?: 1f
             }
 
+            override fun onDismissLyrics() {
+                onDismissRequest?.invoke()
+            }
+
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
@@ -172,52 +159,19 @@ class LyricsView(context: Context, attrs: AttributeSet?) : FrameLayout(context, 
         }
     }
 
-    private fun updateFullPlayerVisibility() {
-        fullPlayer.visibilityDueToLyrics = if (isVisible && alpha == 1f && scaleX == 1f &&
-            scaleY == 1f && translationX == 0f && translationY == 0f && !hasTransientState())
-                GONE else VISIBLE
-    }
-
-    override fun setHasTransientState(hasTransientState: Boolean) {
-        super.setHasTransientState(hasTransientState)
-        updateFullPlayerVisibility()
-    }
-
     override fun setVisibility(visibility: Int) {
+        val wasVisible = isVisible
         super.setVisibility(visibility)
-        updateFullPlayerVisibility()
-    }
-
-    override fun setAlpha(alpha: Float) {
-        super.setAlpha(alpha)
-        updateFullPlayerVisibility()
-    }
-
-    override fun setScaleX(scaleX: Float) {
-        super.setScaleX(scaleX)
-        updateFullPlayerVisibility()
-    }
-
-    override fun setScaleY(scaleY: Float) {
-        super.setScaleY(scaleY)
-        updateFullPlayerVisibility()
-    }
-
-    override fun setTranslationX(translationX: Float) {
-        super.setTranslationX(translationX)
-        updateFullPlayerVisibility()
-    }
-
-    override fun setTranslationY(translationY: Float) {
-        super.setTranslationY(translationY)
-        updateFullPlayerVisibility()
+        val nowVisible = isVisible
+        if (wasVisible != nowVisible) {
+            onVisibilityChanged?.invoke(nowVisible)
+        }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         prefs.registerOnSharedPreferenceChangeListener(this)
         adapter?.updateLyricStatus()
-        updateFullPlayerVisibility()
     }
 
     override fun onDetachedFromWindow() {

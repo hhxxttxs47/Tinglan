@@ -104,8 +104,8 @@ android {
         applicationId = appIdOverride ?: "org.akanework.gramophone"
         minSdk = 23
         targetSdk = 37
-        versionCode = 29
-        versionName = "1.2.1"
+        versionCode = 30
+        versionName = "1.2.2"
         if (releaseType != "Release" || vnos != null) {
             // by default the git commit hash is appended for non-release builds, however overrides
             // will apply unconditionally

@@ -66,7 +66,7 @@ private const val TAG = "NewLyricsView"
 
 class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(context, attrs),
     GestureDetector.OnGestureListener, GestureDetector.OnDoubleTapListener {
-    private val smallSizeFactor = 0.97f
+    private val smallSizeFactor = 0.84f
     private var lyricAnimTime by Delegates.notNull<Float>()
 
     private val scaleInAnimTime
@@ -82,10 +82,10 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
     private val translationTextSize = context.resources.getDimension(R.dimen.lyric_tl_text_size)
     private val translationBackgroundTextSize =
         context.resources.getDimension(R.dimen.lyric_tl_bg_text_size)
-    private var globalPaddingHorizontal = 28.5f.dpToPx(context)
-    private var paddingVerticalTl = 2f
-    private var paddingVerticalDefault = 18f
-    private var depth = 15f.dpToPx(context)
+    private var globalPaddingHorizontal = 26f.dpToPx(context)
+    private var paddingVerticalTl = 2.5f
+    private var paddingVerticalDefault = 9.5f
+    private var depth = 8f.dpToPx(context)
     private var colorSpanPool = mutableListOf<MyForegroundColorSpan>()
     private var spForRender: Pair<IntArray, List<SbItem>>? = null
     private var spForMeasure: Pair<IntArray, List<SbItem>>? = null
@@ -135,6 +135,7 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
         fun seekTo(position: ULong)
         fun setPlayWhenReady(play: Boolean)
         fun speed(): Float
+        fun onDismissLyrics() {}
         fun destroy()
     }
 
@@ -257,12 +258,12 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
 
     private fun applySize() {
         val newTextSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
-            prefs.getIntStrict("lyric_text_size", 34).toFloat(),
+            prefs.getIntStrict("lyric_text_size", 17).toFloat(),
             context.resources.displayMetrics)
-        globalPaddingHorizontal = 28.5f.dpToPx(context) * newTextSize / defaultTextSize
-        depth = 15f.dpToPx(context) * newTextSize / defaultTextSize
-        paddingVerticalTl = 2f * newTextSize / defaultTextSize
-        paddingVerticalDefault = 18f * newTextSize / defaultTextSize
+        globalPaddingHorizontal = 26f.dpToPx(context)
+        depth = 8f.dpToPx(context) * newTextSize / defaultTextSize
+        paddingVerticalTl = 2.5f * newTextSize / defaultTextSize
+        paddingVerticalDefault = 9.5f * newTextSize / defaultTextSize
         defaultTextPaint.textSize = newTextSize
         translationTextPaint.textSize = newTextSize * translationTextSize / defaultTextSize
         translationBackgroundTextPaint.textSize =
@@ -897,6 +898,8 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
             instance.seekTo(foundItem.start)
             instance.setPlayWhenReady(true)
             performClick()
+        } else {
+            instance.onDismissLyrics()
         }
         return true
     }
@@ -1014,7 +1017,8 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
     }
 
     override fun onDoubleTap(e: MotionEvent): Boolean {
-        return false
+        instance.onDismissLyrics()
+        return true
     }
 
     override fun onDoubleTapEvent(e: MotionEvent): Boolean {

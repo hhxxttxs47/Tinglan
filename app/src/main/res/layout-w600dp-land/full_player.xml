@@ -94,6 +94,28 @@
             app:srcCompat="@drawable/ic_default_cover" />
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- DsoMusic-style lyrics overlay over the left cover area in landscape -->
+    <org.akanework.gramophone.ui.components.LyricsView
+        android:id="@+id/lyric_frame"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="12dp"
+        android:background="@android:color/transparent"
+        android:clickable="true"
+        android:clipChildren="true"
+        android:clipToPadding="true"
+        android:focusable="true"
+        android:keepScreenOn="true"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/controls"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/slide_down"
+        tools:listitem="@layout/lyrics" />
+
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/controls"
         android:layout_width="0dp"
@@ -193,6 +215,25 @@
                 app:iconSize="22dp"
                 app:iconTint="?attr/colorOnSurfaceVariant"
                 app:tooltipText="保存到本地" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/musicdl_switch_source"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="@drawable/rp_buttons"
+                android:contentDescription="手动换源"
+                android:insetLeft="0dp"
+                android:insetTop="0dp"
+                android:insetRight="0dp"
+                android:insetBottom="0dp"
+                android:visibility="gone"
+                app:icon="@drawable/ic_musicdl_switch"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp"
+                app:iconSize="22dp"
+                app:iconTint="?attr/colorOnSurfaceVariant"
+                app:tooltipText="手动换源" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/favor"

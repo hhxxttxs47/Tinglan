@@ -352,10 +352,8 @@ class PlayerBottomSheet private constructor(
         // fitsSystemWindows because it doesn't want top padding from status bar.
         // We have to do it manually, duh.
         previewPlayer.setPadding(myInsets.left, 0, myInsets.right, myInsets.bottom)
-        // Let fullPlayer handle insets itself (and discard result as it's irrelevant to hierarchy)
+        // Let fullPlayer handle insets itself (lyrics view is now embedded inside fullPlayer)
         ViewCompat.dispatchApplyWindowInsets(fullPlayer, insets.clone())
-        // Same for lyrics view
-        ViewCompat.dispatchApplyWindowInsets(fullPlayer.bottomSheetFullLyricView, insets.clone())
         // Now make sure BottomSheetBehaviour has the correct View height set.
         if (isLaidOut && !isLayoutRequested) {
             updatePeekHeight()

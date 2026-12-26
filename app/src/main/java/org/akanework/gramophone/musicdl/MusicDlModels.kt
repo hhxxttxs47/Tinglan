@@ -21,6 +21,7 @@ object MusicDlExtras {
     const val SIZE = "musicdl_size"
     const val BITRATE = "musicdl_bitrate"
     const val SWITCHED = "musicdl_switched"
+    const val TRIED_SOURCES = "musicdl_tried_sources"
 }
 
 data class MusicDlSong(
@@ -67,10 +68,16 @@ data class MusicDlSong(
         localUri: Uri? = null,
         isFavorite: Boolean = false,
         switched: Boolean = false,
+        triedSources: Collection<String> = emptyList(),
     ): MediaItem {
+        val normalizedTried = (triedSources + source)
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }
+            .distinct()
         val extras = Bundle().apply {
             putBoolean(MusicDlExtras.IS_ONLINE, localUri == null)
             putBoolean(MusicDlExtras.SWITCHED, switched)
+            putString(MusicDlExtras.TRIED_SOURCES, normalizedTried.joinToString(","))
             putString(MusicDlExtras.SONG_ID, id)
             putString(MusicDlExtras.SOURCE, source)
             putString(MusicDlExtras.NAME, name)
@@ -151,6 +158,22 @@ data class MusicDlSong(
             val extras = item?.mediaMetadata?.extras ?: return false
             return !extras.getString(MusicDlExtras.SONG_ID).isNullOrBlank() &&
                 !extras.getString(MusicDlExtras.SOURCE).isNullOrBlank()
+        }
+
+        fun getTriedSources(item: MediaItem?): Set<String> {
+            val extras = item?.mediaMetadata?.extras ?: return emptySet()
+            val out = LinkedHashSet<String>()
+            extras.getString(MusicDlExtras.TRIED_SOURCES)
+                ?.split(",")
+                ?.map { it.trim().lowercase() }
+                ?.filter { it.isNotBlank() }
+                ?.let { out.addAll(it) }
+            extras.getString(MusicDlExtras.SOURCE)
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { out.add(it) }
+            return out
         }
     }
 }

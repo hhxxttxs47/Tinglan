@@ -111,6 +111,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.akanework.gramophone.musicdl.MusicDlLocalStore
 import org.akanework.gramophone.musicdl.MusicDlPlaybackHelper
+import org.akanework.gramophone.musicdl.MusicDlPrefs
 import org.akanework.gramophone.musicdl.MusicDlSong
 import org.akanework.gramophone.R
 import org.akanework.gramophone.logic.GramophonePlaybackService
@@ -269,17 +270,23 @@ class FullBottomSheet
     private val bottomSheetPlaybackSpeedButton: MaterialButton
     private val bottomSheetFavoriteButton: MaterialButton
     private val bottomSheetMusicDlSaveButton: MaterialButton?
+    private val bottomSheetMusicDlSwitchButton: MaterialButton?
+    private val bottomSheetLyricsCloseButton: MaterialButton?
     val bottomSheetLyricButton: MaterialButton
     private val bottomSheetFullSeekBar: SeekBar
     private val bottomSheetFullSlider: Slider
     private val bottomSheetFullCoverFrame: MaterialCardView
-    val bottomSheetFullLyricView: LyricsView by lazy { (parent as ViewGroup).findViewById(R.id.lyric_frame)!! }
+    private val bottomSheetTextLayout: View?
+    private val bottomSheetActionBar: View?
+    val bottomSheetFullLyricView: LyricsView by lazy { findViewById(R.id.lyric_frame)!! }
     private val progressDrawable: SquigglyProgress
     private var pqs: PlaylistQueueSheet? = null
 
     init {
         inflate(context, R.layout.full_player, this)
         bottomSheetFullCoverFrame = findViewById(R.id.album_cover_frame)
+        bottomSheetTextLayout = findViewById(R.id.textLayout)
+        bottomSheetActionBar = findViewById(R.id.actionBar)
         bottomSheetFullCover = findViewById(R.id.full_sheet_cover)
         bottomSheetFullTitle = findViewById(R.id.full_song_name)
         bottomSheetFullSubtitle = findViewById(R.id.full_song_artist)
@@ -297,6 +304,8 @@ class FullBottomSheet
         bottomSheetPlaybackSpeedButton = findViewById(R.id.playback_speed)
         bottomSheetFavoriteButton = findViewById(R.id.favor)
         bottomSheetMusicDlSaveButton = findViewById(R.id.musicdl_save_local)
+        bottomSheetMusicDlSwitchButton = findViewById(R.id.musicdl_switch_source)
+        bottomSheetLyricsCloseButton = findViewById(R.id.lyrics_close_cover)
         bottomSheetPlaylistButton = findViewById(R.id.playlist)
         bottomSheetLyricButton = findViewById(R.id.lyrics)
         bottomSheetFullQualityDetails = findViewById(R.id.quality_details)
@@ -525,6 +534,20 @@ class FullBottomSheet
             }
         }
 
+        bottomSheetMusicDlSwitchButton?.setOnClickListener {
+            ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
+            val currentItem = instance?.currentMediaItem
+            if (currentItem != null) {
+                val actualDurationMs = instance?.contentDuration?.takeIf { d -> d != C.TIME_UNSET && d > 0L } ?: 0L
+                MusicDlPlaybackHelper.promptSwitchSource(
+                    activity,
+                    CoroutineScope(Dispatchers.Main),
+                    currentItem,
+                    actualDurationMs
+                )
+            }
+        }
+
         bottomSheetPlaylistButton.setOnClickListener {
             ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
             if (instance != null)
@@ -576,7 +599,33 @@ class FullBottomSheet
 
         bottomSheetLyricButton.setOnClickListener {
             ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
-            bottomSheetFullLyricView.fadInAnimation(LYRIC_FADE_TRANSITION_SEC)
+            if (bottomSheetFullLyricView.isVisible) {
+                bottomSheetFullLyricView.fadOutAnimation(LYRIC_FADE_TRANSITION_SEC)
+            } else {
+                bottomSheetFullLyricView.fadInAnimation(LYRIC_FADE_TRANSITION_SEC)
+            }
+        }
+
+        bottomSheetLyricsCloseButton?.setOnClickListener {
+            ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
+            bottomSheetFullLyricView.fadOutAnimation(LYRIC_FADE_TRANSITION_SEC)
+        }
+
+        bottomSheetFullLyricView.onDismissRequest = {
+            if (bottomSheetFullLyricView.isVisible) {
+                bottomSheetFullLyricView.fadOutAnimation(LYRIC_FADE_TRANSITION_SEC)
+            }
+        }
+
+        bottomSheetFullLyricView.onVisibilityChanged = { visible ->
+            bottomSheetLyricButton.isChecked = visible
+            bottomSheetLyricsCloseButton?.visibility = if (visible) VISIBLE else GONE
+            bottomSheetFullCoverFrame.visibility = if (visible) INVISIBLE else VISIBLE
+            // In portrait (where lyrics cover the top title & action bar like DsoMusic), hide them cleanly
+            if (bottomSheetLyricsCloseButton != null) {
+                bottomSheetTextLayout?.visibility = if (visible) INVISIBLE else VISIBLE
+                bottomSheetActionBar?.visibility = if (visible) INVISIBLE else VISIBLE
+            }
         }
 
         bottomSheetShuffleButton.setOnClickListener {
@@ -602,11 +651,11 @@ class FullBottomSheet
         bottomSheetFullControllerButton.iconTint = ColorStateList.valueOf(initPlayFg)
         bottomSheetFullSlider.trackInactiveTintList = ColorStateList.valueOf(initTrackFainted)
         post {
-            bottomSheetFullLyricView.setBackgroundColor(initMistBg)
+            bottomSheetFullLyricView.setBackgroundColor(Color.TRANSPARENT)
             bottomSheetFullLyricView.updateTextColor(
-                androidx.core.graphics.ColorUtils.setAlphaComponent(initInk, 110),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(initInk, 135),
                 initInk,
-                androidx.core.graphics.ColorUtils.setAlphaComponent(initInk, 210),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(initInk, 215),
             )
         }
 
@@ -627,34 +676,27 @@ class FullBottomSheet
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        val colorPrimary =
-            MaterialColors.getColor(
-                context,
-                androidx.appcompat.R.attr.colorPrimary,
-                -1
-            )
-        val colorSurface = MaterialColors.getColor(
+        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val dsoMistBg = if (isNight) Color.parseColor("#18181B") else Color.parseColor("#E6E2E1")
+        val dsoInk = MaterialColors.getColor(
             context,
-            com.google.android.material.R.attr.colorSurface,
-            -1
+            com.google.android.material.R.attr.colorOnSurface,
+            if (isNight) Color.WHITE else Color.BLACK
         )
-        val backgroundProcessedColor = ColorUtils.getColor(
-            colorSurface,
-            ColorUtils.ColorType.COLOR_BACKGROUND_ELEVATED,
-            context
-        )
+        bottomSheetFullLyricView.setBackgroundColor(Color.TRANSPARENT)
         bottomSheetFullLyricView.updateTextColor(
             androidx.core.graphics.ColorUtils.compositeColors(
-                androidx.core.graphics.ColorUtils.setAlphaComponent(colorPrimary, 77),
-                backgroundProcessedColor
+                androidx.core.graphics.ColorUtils.setAlphaComponent(dsoInk, 135),
+                dsoMistBg
             ),
-            colorPrimary,
+            dsoInk,
             androidx.core.graphics.ColorUtils.compositeColors(
-                androidx.core.graphics.ColorUtils.setAlphaComponent(colorPrimary, 200),
-                backgroundProcessedColor
+                androidx.core.graphics.ColorUtils.setAlphaComponent(dsoInk, 215),
+                dsoMistBg
             ),
         )
-        bottomSheetFullSeekBar.progressTintList = ColorStateList.valueOf(colorPrimary)
+        bottomSheetFullSeekBar.progressTintList = ColorStateList.valueOf(dsoInk)
     }
 
     override fun onSaveInstanceState(): Parcelable {
@@ -907,7 +949,6 @@ class FullBottomSheet
                     or WindowInsetsCompat.Type.displayCutout()
         )
         setPadding(myInsets.left, myInsets.top, myInsets.right, myInsets.bottom)
-        ViewCompat.dispatchApplyWindowInsets(bottomSheetFullLyricView, insets.clone())
         return WindowInsetsCompat.Builder(insets)
             .setInsets(
                 WindowInsetsCompat.Type.systemBars()
@@ -1166,12 +1207,12 @@ class FullBottomSheet
         )
 
         val lyricsTextColor = androidx.core.graphics.ColorUtils.compositeColors(
-            androidx.core.graphics.ColorUtils.setAlphaComponent(dsoInkPrimary, 110),
+            androidx.core.graphics.ColorUtils.setAlphaComponent(dsoInkPrimary, 135),
             backgroundProcessedColor
         )
 
         val lyricsHighlightTlColor = androidx.core.graphics.ColorUtils.compositeColors(
-            androidx.core.graphics.ColorUtils.setAlphaComponent(dsoInkPrimary, 210),
+            androidx.core.graphics.ColorUtils.setAlphaComponent(dsoInkPrimary, 215),
             backgroundProcessedColor
         )
 
@@ -1249,9 +1290,6 @@ class FullBottomSheet
                     setBackgroundColor(
                         animation.animatedValue as Int
                     )
-                    bottomSheetFullLyricView.setBackgroundColor(
-                        animation.animatedValue as Int
-                    )
                 }
                 duration = BACKGROUND_COLOR_TRANSITION_SEC
             }
@@ -1309,6 +1347,12 @@ class FullBottomSheet
                     bottomSheetPlaylistButton.iconTint =
                         ColorStateList.valueOf(progressColor)
                     bottomSheetLyricButton.iconTint =
+                        ColorStateList.valueOf(progressColor)
+                    bottomSheetMusicDlSaveButton?.iconTint =
+                        ColorStateList.valueOf(progressColor)
+                    bottomSheetMusicDlSwitchButton?.iconTint =
+                        ColorStateList.valueOf(progressColor)
+                    bottomSheetLyricsCloseButton?.iconTint =
                         ColorStateList.valueOf(progressColor)
                     bottomSheetFullNextButton.iconTint =
                         ColorStateList.valueOf(progressColor)
@@ -1392,7 +1436,6 @@ class FullBottomSheet
         currentJob = null
         postOnAnimation {
             setBackgroundColor(backgroundProcessedColor)
-            bottomSheetFullLyricView.setBackgroundColor(backgroundProcessedColor)
             bottomSheetFullTitle.setTextColor(
                 dsoInkPrimary
             )
@@ -1438,6 +1481,12 @@ class FullBottomSheet
             bottomSheetLoopButton.iconTint =
                 selectorBackground
             bottomSheetLyricButton.iconTint =
+                ColorStateList.valueOf(colorOnSurface)
+            bottomSheetMusicDlSaveButton?.iconTint =
+                ColorStateList.valueOf(colorOnSurface)
+            bottomSheetMusicDlSwitchButton?.iconTint =
+                ColorStateList.valueOf(colorOnSurface)
+            bottomSheetLyricsCloseButton?.iconTint =
                 ColorStateList.valueOf(colorOnSurface)
             bottomSheetFavoriteButton.iconTint =
                 selectorFavBackground
@@ -1510,6 +1559,8 @@ class FullBottomSheet
         }
         bottomSheetMusicDlSaveButton?.visibility = if (remoteSong != null) VISIBLE else GONE
         bottomSheetMusicDlSaveButton?.alpha = if (remoteSong != null && MusicDlLocalStore.isSaved(context, remoteSong)) 0.55f else 1.0f
+        bottomSheetMusicDlSwitchButton?.visibility =
+            if (currentItem != null && MusicDlPrefs.isConfigured(context)) VISIBLE else GONE
         if (bottomSheetFavoriteButton.isChecked != isHeart) {
             bottomSheetFavoriteButton.removeOnCheckedChangeListener(this)
             bottomSheetFavoriteButton.isChecked = isHeart
@@ -1608,10 +1659,7 @@ class FullBottomSheet
                         wrappedContext ?: context,
                         R.drawable.play_anim
                     )
-                bottomSheetFullControllerButton.background =
-                    AppCompatResources.getDrawable(context, R.drawable.bg_play_anim)
                 bottomSheetFullControllerButton.icon.startAnimation()
-                bottomSheetFullControllerButton.background.startAnimation()
                 bottomSheetFullControllerButton.setTag(R.id.play_next, 1)
             }
             if (!isUserTracking) {
@@ -1629,10 +1677,7 @@ class FullBottomSheet
                         wrappedContext ?: context,
                         R.drawable.pause_anim
                     )
-                bottomSheetFullControllerButton.background =
-                    AppCompatResources.getDrawable(context, R.drawable.bg_pause_anim)
                 bottomSheetFullControllerButton.icon.startAnimation()
-                bottomSheetFullControllerButton.background.startAnimation()
                 bottomSheetFullControllerButton.setTag(R.id.play_next, 2)
                 bottomSheetFullCover.stopRotation()
             }

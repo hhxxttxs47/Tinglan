@@ -176,4 +176,45 @@ class MusicDlClientParserTest {
         assertEquals("http://192.168.1.10:8080/music", MusicDlPrefs.normalizeServerUrl("http://192.168.1.10:8080/"))
         assertEquals("https://example.com/custom", MusicDlPrefs.normalizeServerUrl("https://example.com/custom/"))
     }
+
+    @Test
+    fun rankSwitchCandidates_prefersFullLengthOtherPlatformOverTrialClip() {
+        val current = MusicDlSong(
+            id = "n1",
+            source = "netease",
+            name = "晴天",
+            artist = "周杰伦",
+            durationSec = 269,
+        )
+        val trialQq = MusicDlSong(
+            id = "q1",
+            source = "qq",
+            name = "晴天",
+            artist = "周杰伦",
+            durationSec = 30,
+            bitrate = "128k",
+        )
+        val fullKuwo = MusicDlSong(
+            id = "kw1",
+            source = "kuwo",
+            name = "晴天",
+            artist = "周杰伦",
+            durationSec = 269,
+            bitrate = "320k",
+        )
+        val sameNetease = current.copy()
+
+        assertEquals(true, MusicDlPlaybackHelper.isSuspectedTrialClip(30, 269))
+        assertEquals(false, MusicDlPlaybackHelper.isSuspectedTrialClip(269, 269))
+
+        val ranked = MusicDlPlaybackHelper.rankSwitchCandidates(
+            listOf(trialQq, sameNetease, fullKuwo),
+            current,
+            actualDurationSec = 30,
+        )
+        assertEquals("kuwo", ranked[0].song.source)
+        assertEquals(false, ranked[0].suspectedTrial)
+        assertEquals("qq", ranked.last().song.source)
+        assertEquals(true, ranked.last().suspectedTrial)
+    }
 }

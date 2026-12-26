@@ -37,12 +37,12 @@
         app:iconSpaceReserved="false" />
 
     <SeekBarPreference
-        android:defaultValue="34"
+        android:defaultValue="17"
         android:icon="@drawable/ic_font_size"
         android:key="lyric_text_size"
         android:layout="@layout/preference_seekbar"
-        app:min="26"
-        android:max="40"
+        app:min="13"
+        android:max="34"
         android:title="@string/settings_font_size"
         app:showSeekBarValue="true" />
 

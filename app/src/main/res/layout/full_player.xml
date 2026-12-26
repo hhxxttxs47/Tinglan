@@ -65,6 +65,24 @@
         app:toggleCheckedStateOnClick="false"
         app:tooltipText="@string/timer" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/lyrics_close_cover"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:alpha="0.82"
+        android:background="@drawable/rp_buttons"
+        android:contentDescription="返回封面"
+        android:visibility="gone"
+        app:icon="@drawable/ic_album"
+        app:iconGravity="textStart"
+        app:iconPadding="0dp"
+        app:iconSize="21dp"
+        app:iconTint="?attr/colorOnSurfaceVariant"
+        app:layout_constraintBottom_toBottomOf="@id/slide_down"
+        app:layout_constraintEnd_toStartOf="@id/timer"
+        app:layout_constraintTop_toTopOf="@id/slide_down"
+        app:tooltipText="返回封面" />
+
     <!-- DsoMusic-style left-aligned song title & artist above circular artwork -->
     <LinearLayout
         android:id="@+id/textLayout"
@@ -186,6 +204,25 @@
             app:tooltipText="保存到本地" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/musicdl_switch_source"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="@drawable/rp_buttons"
+            android:contentDescription="手动换源"
+            android:insetLeft="0dp"
+            android:insetTop="0dp"
+            android:insetRight="0dp"
+            android:insetBottom="0dp"
+            android:visibility="gone"
+            app:icon="@drawable/ic_musicdl_switch"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconSize="22dp"
+            app:iconTint="?attr/colorOnSurfaceVariant"
+            app:tooltipText="手动换源" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/favor"
             android:layout_width="0dp"
             android:layout_height="44dp"
@@ -225,6 +262,26 @@
             app:iconTint="@color/sl_check_button"
             app:tooltipText="@string/shuffle" />
     </LinearLayout>
+
+    <!-- DsoMusic-style inline lyrics overlay keeping top chevron & bottom controls visible -->
+    <org.akanework.gramophone.ui.components.LyricsView
+        android:id="@+id/lyric_frame"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:background="@android:color/transparent"
+        android:clickable="true"
+        android:clipChildren="true"
+        android:clipToPadding="true"
+        android:focusable="true"
+        android:keepScreenOn="true"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/controls"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/slide_down"
+        tools:listitem="@layout/lyrics" />
 
     <!-- Bottom timeline + DsoMusic 5-button symmetric control bar -->
     <androidx.constraintlayout.widget.ConstraintLayout
