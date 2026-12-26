@@ -575,3 +575,81 @@ fun DownloadDirectoryDialog(
         }
     )
 }
+
+@Composable
+fun SiteSwitcherDialog(
+    onDismiss: () -> Unit,
+    onManageSites: () -> Unit,
+) {
+    val context = LocalContext.current
+    val siteVersion by MusicDlPrefs.activeSiteVersion.collectAsState()
+    val sites = remember(siteVersion) { MusicDlPrefs.getSites(context) }
+    val activeId = remember(siteVersion) { MusicDlPrefs.getActiveSiteId(context) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("切换 Music-DL 站点") },
+        text = {
+            if (sites.isEmpty()) {
+                Text(
+                    text = "还没有保存任何站点，请先前往设置添加。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxWidth().height((sites.size.coerceAtMost(5) * 64).dp)) {
+                    items(sites, key = { it.id }) { site ->
+                        val selected = site.id == activeId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    MusicDlPrefs.setActiveSite(context, site.id)
+                                    Toast.makeText(context, "已切换到：${site.displayName}", Toast.LENGTH_SHORT).show()
+                                    onDismiss()
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    MusicDlPrefs.setActiveSite(context, site.id)
+                                    Toast.makeText(context, "已切换到：${site.displayName}", Toast.LENGTH_SHORT).show()
+                                    onDismiss()
+                                }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = site.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = MusicDlPrefs.normalizeServerUrl(site.baseUrl),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onManageSites()
+            }) {
+                Text("管理/添加站点")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}

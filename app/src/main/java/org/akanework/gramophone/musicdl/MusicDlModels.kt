@@ -191,6 +191,49 @@ data class MusicDlPlaylistSourceTab(
     val error: String = "",
 )
 
+data class MusicDlSite(
+    val id: String,
+    val name: String,
+    val baseUrl: String,
+    val username: String = "",
+    val password: String = "",
+    val cookiesJson: String = "",
+    val sources: String = "",
+) {
+    val displayName: String
+        get() = name.trim().ifBlank { MusicDlPrefs.deriveSiteName(baseUrl) }
+
+    val hasCookies: Boolean
+        get() = cookiesJson.trim().length > 2
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("base_url", baseUrl)
+        put("username", username)
+        put("password", password)
+        put("cookies_json", cookiesJson)
+        put("sources", sources)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): MusicDlSite? {
+            val id = obj.optString("id").trim()
+            val baseUrl = obj.optString("base_url").trim()
+            if (id.isBlank() || baseUrl.isBlank()) return null
+            return MusicDlSite(
+                id = id,
+                name = obj.optString("name").trim(),
+                baseUrl = baseUrl,
+                username = obj.optString("username").trim(),
+                password = obj.optString("password"),
+                cookiesJson = obj.optString("cookies_json"),
+                sources = obj.optString("sources").trim(),
+            )
+        }
+    }
+}
+
 data class MusicDlQualityOption(
     val value: String,
     val label: String,

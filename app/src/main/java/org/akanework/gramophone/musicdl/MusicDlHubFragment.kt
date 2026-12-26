@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -123,6 +124,9 @@ private fun MusicDlHubScreen(
     val savedTracks by MusicDlLocalStore.savedTracks.collectAsState()
     val downloadingKeys by MusicDlLocalStore.downloadingKeys.collectAsState()
     val playerExpanded by activity.playerBottomSheet.isExpandedState.collectAsState()
+    val siteVersion by MusicDlPrefs.activeSiteVersion.collectAsState()
+    val savedSites = remember(siteVersion) { MusicDlPrefs.getSites(context) }
+    val activeSiteName = remember(siteVersion) { MusicDlPrefs.getActiveSiteDisplayName(context) }
     val favKeys = remember(favorites) { favorites.map { it.uniqueKey }.toSet() }
 
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -131,6 +135,7 @@ private fun MusicDlHubScreen(
     var songForPlaylist by remember { mutableStateOf<MusicDlSong?>(null) }
     var songForQuality by remember { mutableStateOf<MusicDlSong?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showSiteSwitcher by remember { mutableStateOf(false) }
 
     BackHandler(enabled = openedPlaylist != null && !playerExpanded) {
         openedPlaylist = null
@@ -155,7 +160,7 @@ private fun MusicDlHubScreen(
     var searchLoading by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
 
-    val configured = MusicDlPrefs.isConfigured(context)
+    val configured = remember(siteVersion) { MusicDlPrefs.isConfigured(context) }
 
     fun requestSaveSong(song: MusicDlSong) {
         if (MusicDlPrefs.isAskQualityOnSave(context)) {
@@ -202,7 +207,14 @@ private fun MusicDlHubScreen(
         }
     }
 
-    LaunchedEffect(selectedTab, configured) {
+    LaunchedEffect(siteVersion) {
+        openedPlaylist = null
+        collections = emptyList()
+        discoverSourceTabs = emptyList()
+        discoverSelectedSource = "all"
+    }
+
+    LaunchedEffect(selectedTab, configured, siteVersion) {
         if (!configured) return@LaunchedEffect
         if (selectedTab == 1 && collections.isEmpty() && !collectionsLoading) {
             loadCollections()
@@ -215,8 +227,9 @@ private fun MusicDlHubScreen(
         topBar = {
             TopAppBar(
                 title = {
+                    val baseTitle = if (savedSites.size > 1) "歌单与收藏 · $activeSiteName" else "Music-DL 歌单与收藏"
                     Text(
-                        text = openedPlaylist?.title ?: "Music-DL 歌单与收藏",
+                        text = openedPlaylist?.title ?: baseTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -229,6 +242,11 @@ private fun MusicDlHubScreen(
                     }
                 },
                 actions = {
+                    if (openedPlaylist == null && savedSites.size > 1) {
+                        IconButton(onClick = { showSiteSwitcher = true }) {
+                            Icon(Icons.Filled.Dns, contentDescription = "切换站点")
+                        }
+                    }
                     if (openedPlaylist == null && selectedTab == 1 && configured) {
                         IconButton(onClick = { showCreateDialog = true }) {
                             Icon(Icons.Filled.Add, contentDescription = "新建服务端歌单")
@@ -707,6 +725,13 @@ private fun MusicDlHubScreen(
                 songForQuality = null
                 MusicDlPlaybackHelper.saveSongWithToast(activity, scope, target, quality)
             }
+        )
+    }
+
+    if (showSiteSwitcher) {
+        SiteSwitcherDialog(
+            onDismiss = { showSiteSwitcher = false },
+            onManageSites = onOpenSettings
         )
     }
 

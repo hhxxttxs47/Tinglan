@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -153,6 +154,9 @@ private fun HomeRecommendPlaylistsScreen(
     val downloadingKeys by MusicDlLocalStore.downloadingKeys.collectAsState()
     val isActiveOnScreen by isActiveOnScreenFlow.collectAsState()
     val playerExpanded by activity.playerBottomSheet.isExpandedState.collectAsState()
+    val siteVersion by MusicDlPrefs.activeSiteVersion.collectAsState()
+    val savedSites = remember(siteVersion) { MusicDlPrefs.getSites(context) }
+    val activeSiteName = remember(siteVersion) { MusicDlPrefs.getActiveSiteDisplayName(context) }
     val favKeys = remember(favorites) { favorites.map { it.uniqueKey }.toSet() }
 
     // 0 = 每日推荐, 1 = 服务端歌单, 2 = 账号歌单
@@ -166,6 +170,7 @@ private fun HomeRecommendPlaylistsScreen(
     var openingDetail by remember { mutableStateOf(false) }
     var songForPlaylist by remember { mutableStateOf<MusicDlSong?>(null) }
     var songForQuality by remember { mutableStateOf<MusicDlSong?>(null) }
+    var showSiteSwitcher by remember { mutableStateOf(false) }
 
     BackHandler(enabled = openedPlaylist != null && isActiveOnScreen && !playerExpanded) {
         openedPlaylist = null
@@ -207,8 +212,11 @@ private fun HomeRecommendPlaylistsScreen(
         }
     }
 
-    LaunchedEffect(mode) {
+    LaunchedEffect(mode, siteVersion) {
+        openedPlaylist = null
         selectedSource = "all"
+        sourceTabs = emptyList()
+        serverCollections = emptyList()
         loadData(mode)
     }
 
@@ -363,6 +371,13 @@ private fun HomeRecommendPlaylistsScreen(
                         label = { Text("账号歌单") }
                     )
                     Spacer(Modifier.weight(1f))
+                    if (savedSites.size > 1) {
+                        TextButton(onClick = { showSiteSwitcher = true }) {
+                            Icon(Icons.Filled.Dns, contentDescription = "切换站点", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(activeSiteName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     TextButton(onClick = onOpenHub) {
                         Text("收藏(${favorites.size})")
                     }
@@ -563,6 +578,13 @@ private fun HomeRecommendPlaylistsScreen(
                 songForQuality = null
                 MusicDlPlaybackHelper.saveSongWithToast(activity, scope, target, quality)
             }
+        )
+    }
+
+    if (showSiteSwitcher) {
+        SiteSwitcherDialog(
+            onDismiss = { showSiteSwitcher = false },
+            onManageSites = onOpenSettings
         )
     }
 }

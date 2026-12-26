@@ -10,8 +10,10 @@ import androidx.preference.PreferenceManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 object MusicDlPrefs {
     private const val KEY_BASE_URL = "musicdl_base_url"
@@ -19,6 +21,8 @@ object MusicDlPrefs {
     private const val KEY_PASSWORD = "musicdl_password"
     private const val KEY_COOKIES_JSON = "musicdl_cookies_json"
     private const val KEY_SOURCES = "musicdl_sources"
+    private const val KEY_SITES_JSON = "musicdl_sites_json"
+    private const val KEY_ACTIVE_SITE_ID = "musicdl_active_site_id"
     private const val KEY_AUTO_FALLBACK = "musicdl_auto_fallback"
     private const val KEY_EMBED_META = "musicdl_embed_meta"
     private const val KEY_SAVE_LRC = "musicdl_save_lrc"
@@ -29,21 +33,186 @@ object MusicDlPrefs {
 
     const val DEFAULT_BASE_URL = ""
     const val DEFAULT_DOWNLOAD_RELATIVE_DIR = "Music/music-dl"
-    private const val DEFAULT_SOURCES = "netease,qq,kugou,kuwo,migu,bilibili,soda"
+    const val DEFAULT_SOURCES = "netease,qq,kugou,kuwo,migu,bilibili,soda"
+
+    private val siteLock = Any()
 
     private val _downloadDirVersion = MutableStateFlow(0)
     val downloadDirVersion: StateFlow<Int> = _downloadDirVersion.asStateFlow()
 
+    private val _activeSiteVersion = MutableStateFlow(0)
+    val activeSiteVersion: StateFlow<Int> = _activeSiteVersion.asStateFlow()
+
     private fun prefs(context: Context): SharedPreferences =
         PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
 
+    private fun readSitesLocked(p: SharedPreferences): MutableList<MusicDlSite> {
+        val raw = p.getString(KEY_SITES_JSON, "").orEmpty()
+        if (raw.isNotBlank()) {
+            val parsed = runCatching {
+                val arr = JSONArray(raw)
+                val out = ArrayList<MusicDlSite>(arr.length())
+                for (i in 0 until arr.length()) {
+                    MusicDlSite.fromJson(arr.getJSONObject(i))?.let { out.add(it) }
+                }
+                out
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        // Auto-migrate legacy single-site prefs on first access
+        val legacyUrl = p.getString(KEY_BASE_URL, DEFAULT_BASE_URL)?.trim().orEmpty()
+        if (legacyUrl.isNotBlank()) {
+            val migrated = MusicDlSite(
+                id = "default_site",
+                name = deriveSiteName(legacyUrl),
+                baseUrl = legacyUrl,
+                username = p.getString(KEY_USERNAME, "")?.trim().orEmpty(),
+                password = p.getString(KEY_PASSWORD, "").orEmpty(),
+                cookiesJson = p.getString(KEY_COOKIES_JSON, "").orEmpty(),
+                sources = p.getString(KEY_SOURCES, DEFAULT_SOURCES)?.trim().orEmpty(),
+            )
+            val list = mutableListOf(migrated)
+            writeSitesLocked(p, list, migrated.id)
+            return list
+        }
+        return mutableListOf()
+    }
+
+    private fun writeSitesLocked(p: SharedPreferences, sites: List<MusicDlSite>, activeId: String) {
+        val arr = JSONArray()
+        sites.forEach { arr.put(it.toJson()) }
+        val active = sites.firstOrNull { it.id == activeId } ?: sites.firstOrNull()
+        val editor = p.edit()
+            .putString(KEY_SITES_JSON, arr.toString())
+            .putString(KEY_ACTIVE_SITE_ID, active?.id.orEmpty())
+        // Mirror active site into legacy keys for compatibility
+        if (active != null) {
+            editor.putString(KEY_BASE_URL, active.baseUrl)
+                .putString(KEY_USERNAME, active.username)
+                .putString(KEY_PASSWORD, active.password)
+                .putString(KEY_COOKIES_JSON, active.cookiesJson)
+                .putString(KEY_SOURCES, active.sources.ifBlank { DEFAULT_SOURCES })
+        } else {
+            editor.putString(KEY_BASE_URL, "")
+                .putString(KEY_USERNAME, "")
+                .putString(KEY_PASSWORD, "")
+                .remove(KEY_COOKIES_JSON)
+        }
+        editor.apply()
+    }
+
+    fun getSites(context: Context): List<MusicDlSite> = synchronized(siteLock) {
+        readSitesLocked(prefs(context)).toList()
+    }
+
+    fun getActiveSiteId(context: Context): String = synchronized(siteLock) {
+        val p = prefs(context)
+        val sites = readSitesLocked(p)
+        if (sites.isEmpty()) return ""
+        val stored = p.getString(KEY_ACTIVE_SITE_ID, "").orEmpty()
+        sites.firstOrNull { it.id == stored }?.id ?: sites.first().id
+    }
+
+    fun getActiveSite(context: Context): MusicDlSite? = synchronized(siteLock) {
+        val p = prefs(context)
+        val sites = readSitesLocked(p)
+        if (sites.isEmpty()) return null
+        val stored = p.getString(KEY_ACTIVE_SITE_ID, "").orEmpty()
+        sites.firstOrNull { it.id == stored } ?: sites.first()
+    }
+
+    fun getActiveSiteDisplayName(context: Context): String =
+        getActiveSite(context)?.displayName ?: "未配置站点"
+
+    fun upsertSite(
+        context: Context,
+        site: MusicDlSite,
+        makeActive: Boolean = true,
+    ): MusicDlSite {
+        val cleanUrl = site.baseUrl.trim()
+        val finalId = site.id.trim().ifBlank { "site_${UUID.randomUUID().toString().take(8)}" }
+        val cleanSite = site.copy(
+            id = finalId,
+            name = site.name.trim(),
+            baseUrl = cleanUrl,
+            username = site.username.trim(),
+            sources = site.sources.trim(),
+        )
+        synchronized(siteLock) {
+            val p = prefs(context)
+            val sites = readSitesLocked(p)
+            val idx = sites.indexOfFirst { it.id == finalId }
+            if (idx >= 0) {
+                sites[idx] = cleanSite
+            } else {
+                sites.add(cleanSite)
+            }
+            val currentActive = p.getString(KEY_ACTIVE_SITE_ID, "").orEmpty()
+            val nextActive = if (makeActive || currentActive.isBlank()) finalId else currentActive
+            writeSitesLocked(p, sites, nextActive)
+        }
+        MusicDlClient.clearRuntimeCaches()
+        _activeSiteVersion.value = _activeSiteVersion.value + 1
+        return cleanSite
+    }
+
+    fun setActiveSite(context: Context, siteId: String): Boolean {
+        val changed = synchronized(siteLock) {
+            val p = prefs(context)
+            val sites = readSitesLocked(p)
+            if (sites.none { it.id == siteId }) return@synchronized false
+            writeSitesLocked(p, sites, siteId)
+            true
+        }
+        if (changed) {
+            MusicDlClient.clearRuntimeCaches()
+            _activeSiteVersion.value = _activeSiteVersion.value + 1
+        }
+        return changed
+    }
+
+    fun deleteSite(context: Context, siteId: String) {
+        synchronized(siteLock) {
+            val p = prefs(context)
+            val sites = readSitesLocked(p)
+            val removed = sites.removeAll { it.id == siteId }
+            if (!removed) return
+            val currentActive = p.getString(KEY_ACTIVE_SITE_ID, "").orEmpty()
+            val nextActive = if (currentActive == siteId) {
+                sites.firstOrNull()?.id.orEmpty()
+            } else {
+                currentActive
+            }
+            writeSitesLocked(p, sites, nextActive)
+        }
+        MusicDlClient.clearRuntimeCaches()
+        _activeSiteVersion.value = _activeSiteVersion.value + 1
+    }
+
+    private fun updateActiveSite(context: Context, transform: (MusicDlSite) -> MusicDlSite) {
+        synchronized(siteLock) {
+            val p = prefs(context)
+            val sites = readSitesLocked(p)
+            val storedId = p.getString(KEY_ACTIVE_SITE_ID, "").orEmpty()
+            val idx = sites.indexOfFirst { it.id == storedId }.takeIf { it >= 0 }
+                ?: if (sites.isNotEmpty()) 0 else -1
+            if (idx >= 0) {
+                val updated = transform(sites[idx])
+                sites[idx] = updated
+                writeSitesLocked(p, sites, updated.id)
+            }
+        }
+    }
+
     fun getRawBaseUrl(context: Context): String =
-        prefs(context).getString(KEY_BASE_URL, DEFAULT_BASE_URL)?.trim().orEmpty()
+        getActiveSite(context)?.baseUrl?.trim()
+            ?: prefs(context).getString(KEY_BASE_URL, DEFAULT_BASE_URL)?.trim().orEmpty()
 
     fun isConfigured(context: Context): Boolean = getRawBaseUrl(context).isNotBlank()
 
-    fun getNormalizedBaseUrl(context: Context): String {
-        val raw = getRawBaseUrl(context)
+    fun getNormalizedBaseUrl(context: Context): String = normalizeServerUrl(getRawBaseUrl(context))
+
+    internal fun normalizeServerUrl(raw: String): String {
         if (raw.isBlank()) return ""
         var url = raw.trim().trimEnd('/')
         if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
@@ -57,26 +226,69 @@ object MusicDlPrefs {
         return url
     }
 
+    internal fun deriveSiteName(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) return "新站点"
+        val afterScheme = trimmed.substringAfter("://", trimmed)
+        val hostPort = afterScheme.substringBefore('/').trim()
+        return hostPort.ifBlank { "Music-DL 站点" }
+    }
+
     fun setBaseUrl(context: Context, value: String) {
-        prefs(context).edit().putString(KEY_BASE_URL, value.trim()).apply()
+        val trimmed = value.trim()
+        synchronized(siteLock) {
+            val p = prefs(context)
+            val sites = readSitesLocked(p)
+            val active = getActiveSite(context)
+            if (active != null) {
+                updateActiveSite(context) { it.copy(baseUrl = trimmed) }
+            } else if (trimmed.isNotBlank()) {
+                val created = MusicDlSite(
+                    id = "site_${UUID.randomUUID().toString().take(8)}",
+                    name = deriveSiteName(trimmed),
+                    baseUrl = trimmed,
+                    username = p.getString(KEY_USERNAME, "")?.trim().orEmpty(),
+                    password = p.getString(KEY_PASSWORD, "").orEmpty(),
+                    sources = p.getString(KEY_SOURCES, DEFAULT_SOURCES)?.trim().orEmpty(),
+                )
+                sites.add(created)
+                writeSitesLocked(p, sites, created.id)
+            } else {
+                p.edit().putString(KEY_BASE_URL, "").apply()
+            }
+        }
+        MusicDlClient.clearRuntimeCaches()
+        _activeSiteVersion.value = _activeSiteVersion.value + 1
     }
 
     fun getUsername(context: Context): String =
-        prefs(context).getString(KEY_USERNAME, "")?.trim().orEmpty()
+        getActiveSite(context)?.username?.trim()
+            ?: prefs(context).getString(KEY_USERNAME, "")?.trim().orEmpty()
 
     fun setUsername(context: Context, value: String) {
-        prefs(context).edit().putString(KEY_USERNAME, value.trim()).apply()
+        val trimmed = value.trim()
+        if (getActiveSite(context) != null) {
+            updateActiveSite(context) { it.copy(username = trimmed) }
+        } else {
+            prefs(context).edit().putString(KEY_USERNAME, trimmed).apply()
+        }
     }
 
     fun getPassword(context: Context): String =
-        prefs(context).getString(KEY_PASSWORD, "").orEmpty()
+        getActiveSite(context)?.password
+            ?: prefs(context).getString(KEY_PASSWORD, "").orEmpty()
 
     fun setPassword(context: Context, value: String) {
-        prefs(context).edit().putString(KEY_PASSWORD, value).apply()
+        if (getActiveSite(context) != null) {
+            updateActiveSite(context) { it.copy(password = value) }
+        } else {
+            prefs(context).edit().putString(KEY_PASSWORD, value).apply()
+        }
     }
 
     fun getCookies(context: Context): Map<String, String> {
-        val raw = prefs(context).getString(KEY_COOKIES_JSON, "").orEmpty()
+        val raw = getActiveSite(context)?.cookiesJson
+            ?: prefs(context).getString(KEY_COOKIES_JSON, "").orEmpty()
         if (raw.isBlank()) return emptyMap()
         return runCatching {
             val obj = JSONObject(raw)
@@ -109,26 +321,44 @@ object MusicDlPrefs {
         }
         val obj = JSONObject()
         merged.forEach { (k, v) -> obj.put(k, v) }
-        prefs(context).edit().putString(KEY_COOKIES_JSON, obj.toString()).apply()
+        val serialized = obj.toString()
+        if (getActiveSite(context) != null) {
+            updateActiveSite(context) { it.copy(cookiesJson = serialized) }
+        } else {
+            prefs(context).edit().putString(KEY_COOKIES_JSON, serialized).apply()
+        }
     }
 
     fun clearCookies(context: Context) {
-        prefs(context).edit().remove(KEY_COOKIES_JSON).apply()
+        if (getActiveSite(context) != null) {
+            updateActiveSite(context) { it.copy(cookiesJson = "") }
+        } else {
+            prefs(context).edit().remove(KEY_COOKIES_JSON).apply()
+        }
     }
 
     fun getSources(context: Context): List<String> {
-        val raw = prefs(context).getString(KEY_SOURCES, DEFAULT_SOURCES).orEmpty()
+        val raw = getSourcesRaw(context)
         return raw.split(',', '，', ' ')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .ifEmpty { DEFAULT_SOURCES.split(',') }
     }
 
-    fun getSourcesRaw(context: Context): String =
-        prefs(context).getString(KEY_SOURCES, DEFAULT_SOURCES).orEmpty()
+    fun getSourcesRaw(context: Context): String {
+        val siteSources = getActiveSite(context)?.sources?.trim().orEmpty()
+        if (siteSources.isNotBlank()) return siteSources
+        return prefs(context).getString(KEY_SOURCES, DEFAULT_SOURCES)?.trim().orEmpty()
+            .ifBlank { DEFAULT_SOURCES }
+    }
 
     fun setSourcesRaw(context: Context, value: String) {
-        prefs(context).edit().putString(KEY_SOURCES, value.trim()).apply()
+        val trimmed = value.trim()
+        if (getActiveSite(context) != null) {
+            updateActiveSite(context) { it.copy(sources = trimmed) }
+        } else {
+            prefs(context).edit().putString(KEY_SOURCES, trimmed).apply()
+        }
     }
 
     fun isAutoFallbackEnabled(context: Context): Boolean =

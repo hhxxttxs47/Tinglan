@@ -155,4 +155,25 @@ class MusicDlClientParserTest {
         assertEquals("Download/MyMusic", MusicDlPrefs.normalizeRelativeDir("download\\MyMusic"))
         assertEquals("Music/Safe", MusicDlPrefs.normalizeRelativeDir("../Safe"))
     }
+
+    @Test
+    fun musicDlSite_derivesNameAndNormalizesServerUrl() {
+        val named = MusicDlSite(
+            id = "site_home",
+            name = "家里 NAS",
+            baseUrl = "https://music.example.com:8443/music",
+            username = "admin",
+            password = "secret",
+            cookiesJson = """{"session":"ok"}""",
+            sources = "netease,qq",
+        )
+        val unnamed = named.copy(name = "", cookiesJson = "")
+        assertEquals("家里 NAS", named.displayName)
+        assertEquals(true, named.hasCookies)
+        assertEquals("music.example.com:8443", unnamed.displayName)
+        assertEquals(false, unnamed.hasCookies)
+        assertEquals("https://nas.local/music", MusicDlPrefs.normalizeServerUrl("nas.local"))
+        assertEquals("http://192.168.1.10:8080/music", MusicDlPrefs.normalizeServerUrl("http://192.168.1.10:8080/"))
+        assertEquals("https://example.com/custom", MusicDlPrefs.normalizeServerUrl("https://example.com/custom/"))
+    }
 }

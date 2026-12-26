@@ -23,6 +23,10 @@ object MusicDlClient {
     @Volatile
     private var cachedQualityChoices: Map<String, List<MusicDlQualityOption>>? = null
 
+    fun clearRuntimeCaches() {
+        cachedQualityChoices = null
+    }
+
     val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
