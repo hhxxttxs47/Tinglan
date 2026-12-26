@@ -68,12 +68,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import org.akanework.gramophone.ui.GramophoneTheme
@@ -137,6 +142,7 @@ private data class HomeOpenedPlaylist(
     val title: String,
     val subtitle: String,
     val songs: List<MusicDlSong>,
+    val coverUrl: String = "",
     val importCard: MusicDlPlaylistCard? = null,
 )
 
@@ -248,28 +254,60 @@ private fun HomeRecommendPlaylistsScreen(
         val detail = openedPlaylist
         if (detail != null) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+                // DsoMusic-inspired playlist hero header with cover artwork
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .padding(start = 4.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         IconButton(onClick = { openedPlaylist = null }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回推荐歌单")
                         }
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.LibraryMusic,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            if (detail.coverUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = detail.coverUrl,
+                                    contentDescription = detail.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.matchParentSize()
+                                )
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = detail.title,
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = detail.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         detail.importCard?.let { card ->
@@ -284,7 +322,7 @@ private fun HomeRecommendPlaylistsScreen(
                                         }
                                 }
                             }) {
-                                Icon(Icons.Filled.LibraryAdd, contentDescription = "导入服务端")
+                                Icon(Icons.Filled.LibraryAdd, contentDescription = "导入服务端", modifier = Modifier.size(20.dp))
                             }
                         }
                         IconButton(
@@ -308,20 +346,21 @@ private fun HomeRecommendPlaylistsScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Filled.CloudDownload, contentDescription = "整单存本地")
+                            Icon(Icons.Filled.CloudDownload, contentDescription = "整单存本地", modifier = Modifier.size(20.dp))
                         }
-                        FilledTonalButton(
+                        Button(
                             onClick = { MusicDlPlaybackHelper.playSongs(activity, detail.songs, 0, detail.title) },
                             enabled = detail.songs.isNotEmpty(),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(2.dp))
-                            Text("播放")
+                            Text("播放", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
-                HorizontalDivider()
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     itemsIndexed(detail.songs, key = { idx, s -> "${s.uniqueKey}_$idx" }) { idx, song ->
                         MusicDlSongRow(
@@ -341,7 +380,7 @@ private fun HomeRecommendPlaylistsScreen(
                             onAddToPlaylist = { songForPlaylist = song },
                             onSaveLocal = { requestSave(song) },
                         )
-                        HorizontalDivider()
+                        MusicDlInsetDivider()
                     }
                     item { Spacer(Modifier.height(112.dp)) }
                 }
@@ -450,19 +489,24 @@ private fun HomeRecommendPlaylistsScreen(
                                 Text("服务端暂无歌单", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         } else {
+                            // DsoMusic-style compact 2-column horizontal playlist tiles
                             LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 156.dp),
-                                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 112.dp),
+                                columns = GridCells.Adaptive(minSize = 168.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 items(serverCollections, key = { it.id }) { col ->
-                                    RecommendPlaylistGridCard(
+                                    val resolvedCover = MusicDlClient.resolveCoverUrl(context, col.cover, col.source)
+                                    CompactCollectionTile(
                                         name = col.name,
-                                        badge = if (col.isImported) col.source else "自建",
-                                        subtitle = if (col.trackCount > 0) "${col.trackCount} 首" else col.creator.ifBlank { "服务端歌单" },
-                                        coverUrl = MusicDlClient.resolveCoverUrl(context, col.cover, col.source),
+                                        subtitle = buildString {
+                                            if (col.trackCount > 0) append("${col.trackCount} 首")
+                                            else append(col.creator.ifBlank { "服务端歌单" })
+                                            if (col.isImported) append(" · ${MusicDlClient.sourceDisplayName(col.source)}")
+                                        },
+                                        coverUrl = resolvedCover,
                                         onClick = {
                                             openingDetail = true
                                             scope.launch {
@@ -471,7 +515,8 @@ private fun HomeRecommendPlaylistsScreen(
                                                         openedPlaylist = HomeOpenedPlaylist(
                                                             title = col.name,
                                                             subtitle = "共 ${songs.size} 首",
-                                                            songs = songs
+                                                            songs = songs,
+                                                            coverUrl = resolvedCover,
                                                         )
                                                     }
                                                     .onFailure {
@@ -510,24 +555,20 @@ private fun HomeRecommendPlaylistsScreen(
                     }
                     else -> {
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 156.dp),
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 112.dp),
+                            columns = GridCells.Adaptive(minSize = 118.dp),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(visiblePlaylistCards, key = { "${it.source}:${it.id}" }) { card ->
+                                val resolvedCover = MusicDlClient.resolveCoverUrl(context, card.cover, card.source)
                                 RecommendPlaylistGridCard(
                                     name = card.name,
                                     badge = MusicDlClient.sourceDisplayName(card.source),
-                                    subtitle = buildString {
-                                        if (card.creator.isNotBlank()) append(card.creator)
-                                        if (card.trackCount > 0) {
-                                            if (isNotEmpty()) append(" · ")
-                                            append("${card.trackCount}首")
-                                        }
-                                    }.ifBlank { "点击查看曲目" },
-                                    coverUrl = MusicDlClient.resolveCoverUrl(context, card.cover, card.source),
+                                    countBadge = if (card.trackCount > 0) "${card.trackCount}首" else "",
+                                    subtitle = card.creator.ifBlank { "" },
+                                    coverUrl = resolvedCover,
                                     onClick = {
                                         openingDetail = true
                                         scope.launch {
@@ -537,6 +578,7 @@ private fun HomeRecommendPlaylistsScreen(
                                                         title = card.name,
                                                         subtitle = "${MusicDlClient.sourceDisplayName(card.source)} · 共 ${songs.size} 首",
                                                         songs = songs,
+                                                        coverUrl = resolvedCover,
                                                         importCard = card
                                                     )
                                                 }
@@ -590,76 +632,164 @@ private fun HomeRecommendPlaylistsScreen(
 }
 
 @Composable
-private fun RecommendPlaylistGridCard(
+private fun CompactCollectionTile(
     name: String,
-    badge: String,
     subtitle: String,
     coverUrl: String,
     onClick: () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.LibraryMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(22.dp)
+            )
+            if (coverUrl.isNotBlank()) {
+                AsyncImage(
+                    model = coverUrl,
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecommendPlaylistGridCard(
+    name: String,
+    badge: String,
+    countBadge: String = "",
+    subtitle: String,
+    coverUrl: String,
+    onClick: () -> Unit,
+) {
+    // DsoMusic-style borderless clean cover card with subtle gradient overlay
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.LibraryMusic,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(36.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.LibraryMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(32.dp)
+            )
+            if (coverUrl.isNotBlank()) {
+                AsyncImage(
+                    model = coverUrl,
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
                 )
-                if (coverUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = coverUrl,
-                        contentDescription = name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize()
+            }
+            if (countBadge.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.48f))
+                            )
+                        )
+                )
+                Text(
+                    text = countBadge,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                )
+            }
+            if (badge.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.42f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
-                if (badge.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    ) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
             }
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    minLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+        if (subtitle.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
         }
     }
 }

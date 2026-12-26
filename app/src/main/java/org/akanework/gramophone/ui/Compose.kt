@@ -74,7 +74,17 @@ fun GramophoneTheme(
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
                 dynamicDarkColorScheme(LocalContext.current)
             else
-                darkColorScheme()).let {
+                darkColorScheme(
+                    primary = Color(0xFFFF8A80),
+                    onPrimary = Color(0xFF4D100C),
+                    primaryContainer = Color(0xFF4A1D1A),
+                    onPrimaryContainer = Color(0xFFFFDAD6),
+                    background = Color(0xFF0E1013),
+                    surface = Color(0xFF0E1013),
+                    surfaceContainerLow = Color(0xFF14171C),
+                    surfaceContainer = Color(0xFF191C22),
+                    surfaceContainerHigh = Color(0xFF21252C),
+                )).let {
                 if (pureDark) {
                     it.copy(
                         background = Color.Black,
@@ -90,9 +100,23 @@ fun GramophoneTheme(
             }
         } else {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                dynamicLightColorScheme(LocalContext.current)
+                dynamicLightColorScheme(LocalContext.current).copy(
+                    background = Color.White,
+                    surface = Color.White,
+                )
             else
-                lightColorScheme()
+                lightColorScheme(
+                    primary = Color(0xFFD9433B),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFFFDEAE8),
+                    onPrimaryContainer = Color(0xFF410E0B),
+                    background = Color.White,
+                    surface = Color.White,
+                    surfaceContainerLow = Color(0xFFF8F9FA),
+                    surfaceContainer = Color(0xFFF3F4F6),
+                    surfaceContainerHigh = Color(0xFFECEEF1),
+                    outlineVariant = Color(0xFFE6E8EC),
+                )
         }), content = {
             CompositionLocalProvider(
                 LocalContentColor provides contentColorFor(MaterialTheme.colorScheme.surface),

@@ -118,7 +118,11 @@
     <style name="TabTextAppearance" parent="Base.TabTextAppearance" />
 
     <style name="BottomPlayerCornerShape">
-        <item name="cornerSize">0dp</item>
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">20dp</item>
+        <item name="cornerSizeTopRight">20dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
     </style>
 
     <style name="CollapsingToolbarLarge" parent="Widget.Material3.CollapsingToolbar.Large">

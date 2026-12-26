@@ -7,36 +7,49 @@
     android:layout_height="wrap_content"
     tools:parentTag="androidx.constraintlayout.widget.ConstraintLayout">
 
+    <View
+        android:id="@+id/preview_top_hairline"
+        android:layout_width="0dp"
+        android:layout_height="0.5dp"
+        android:alpha="0.45"
+        android:background="?attr/colorOutlineVariant"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- DsoMusic-style circular album cover -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/preview_album_frame"
         style="?materialCardViewFilledStyle"
-        android:layout_width="50dp"
-        android:layout_height="50dp"
-        android:layout_marginStart="24dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginBottom="10dp"
-        android:backgroundTint="?attr/colorSurfaceContainer"
-        app:cardCornerRadius="@dimen/list_round_corner_size"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="9dp"
+        android:layout_marginBottom="9dp"
+        android:backgroundTint="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="23dp"
+        app:cardElevation="1dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintTop_toTopOf="parent"
+        app:strokeColor="?attr/colorOutlineVariant"
+        app:strokeWidth="0.75dp">
 
         <ImageView
             android:id="@+id/preview_album_cover"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:contentDescription="@string/dialog_album"
             android:scaleType="centerCrop"
             app:srcCompat="@drawable/ic_default_cover" />
 
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- TODO remove useless LinearLayout -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="18dp"
-        android:layout_marginBottom="1dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="6dp"
         android:orientation="vertical"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@id/preview_control"
@@ -48,22 +61,25 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="17sp"
-            tools:text="Example title" />
+            android:textSize="15sp"
+            app:textFontWeight="500"
+            tools:text="京华旧梦" />
 
         <org.akanework.gramophone.ui.components.MarqueeTextView
             android:id="@+id/preview_artist_name"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
             android:textColor="?attr/colorOnSurfaceVariant"
-            tools:text="Example Artist" />
+            android:textSize="12sp"
+            tools:text="西二" />
     </LinearLayout>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/preview_control"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="16dp"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginEnd="2dp"
         android:background="@drawable/rp_buttons"
         android:contentDescription="@string/play"
         android:insetLeft="0dp"
@@ -73,7 +89,7 @@
         app:icon="@drawable/play_anim"
         app:iconGravity="textStart"
         app:iconPadding="0dp"
-        app:iconSize="24dp"
+        app:iconSize="22dp"
         app:iconTint="?attr/colorOnSurface"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@id/preview_next"
@@ -82,10 +98,9 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/preview_next"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="16dp"
-        android:layout_marginEnd="8dp"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginEnd="10dp"
         android:background="@drawable/rp_buttons"
         android:contentDescription="@string/skip_next"
         android:insetLeft="0dp"
@@ -95,7 +110,7 @@
         app:icon="@drawable/ic_skip_next"
         app:iconGravity="textStart"
         app:iconPadding="0dp"
-        app:iconSize="24dp"
+        app:iconSize="22dp"
         app:iconTint="?attr/colorOnSurface"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"

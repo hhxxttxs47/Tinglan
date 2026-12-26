@@ -294,7 +294,7 @@ private fun DownloadsManagerScreen(activity: MainActivity) {
                             item = item,
                             onPlay = { playLocalFiles(localFiles, idx) }
                         )
-                        HorizontalDivider()
+                        MusicDlInsetDivider()
                     }
                 } else if (completedTasks.isNotEmpty()) {
                     item {
@@ -490,21 +490,21 @@ private fun LocalSavedFileRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onPlay)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.secondaryContainer),
+                .size(46.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Filled.AudioFile,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(22.dp)
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(21.dp)
             )
         }
         Spacer(Modifier.width(12.dp))

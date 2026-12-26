@@ -356,10 +356,21 @@ class FullBottomSheet
             it.animate = false
         }
 
+        bottomSheetFullCoverFrame.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (!prefs.contains("album_round_corner") && v.width > 0) {
+                bottomSheetFullCoverFrame.radius = v.width / 2f
+            }
+        }
+
+        // DsoMusic-style: tap circular cover to switch to lyrics; long-press for track details
         bottomSheetFullCover.setOnClickListener {
+            bottomSheetLyricButton.performClick()
+        }
+        bottomSheetFullCover.setOnLongClickListener {
             activity.startFragment(DetailDialogFragment()) {
                 putString("Id", instance?.currentMediaItem?.mediaId)
             }
+            true
         }
 
         bottomSheetFullTitle.setOnClickListener {
@@ -689,7 +700,7 @@ class FullBottomSheet
 
     private fun refreshSettings(key: String?) {
         if (key == null || key == "default_progress_bar") {
-            if (prefs.getBooleanStrict("default_progress_bar", false)) {
+            if (prefs.getBooleanStrict("default_progress_bar", true)) {
                 bottomSheetFullSlider.visibility = VISIBLE
                 bottomSheetFullSeekBar.visibility = GONE
             } else {
@@ -709,8 +720,8 @@ class FullBottomSheet
                 bottomSheetFullTitle.gravity = Gravity.CENTER
                 bottomSheetFullSubtitle.gravity = Gravity.CENTER
             } else {
-                bottomSheetFullTitle.gravity = Gravity.CENTER_HORIZONTAL or Gravity.START
-                bottomSheetFullSubtitle.gravity = Gravity.CENTER_HORIZONTAL or Gravity.START
+                bottomSheetFullTitle.gravity = Gravity.START
+                bottomSheetFullSubtitle.gravity = Gravity.START
             }
         }
         if (key == null || key == "bold_title") {
@@ -721,10 +732,16 @@ class FullBottomSheet
             }
         }
         if (key == null || key == "album_round_corner") {
-            bottomSheetFullCoverFrame.radius = prefs.getIntStrict(
-                "album_round_corner",
-                context.resources.getInteger(R.integer.round_corner_radius)
-            ).dpToPx(context).toFloat()
+            if (prefs.contains("album_round_corner")) {
+                bottomSheetFullCoverFrame.radius = prefs.getIntStrict(
+                    "album_round_corner",
+                    context.resources.getInteger(R.integer.round_corner_radius)
+                ).dpToPx(context).toFloat()
+            } else if (bottomSheetFullCoverFrame.width > 0) {
+                bottomSheetFullCoverFrame.radius = bottomSheetFullCoverFrame.width / 2f
+            } else {
+                bottomSheetFullCoverFrame.radius = 180.dpToPx(context).toFloat()
+            }
         }
         if (key == null || key == "cookie_cover") {
             bottomSheetFullCover.setClip(prefs.getBooleanStrict("cookie_cover", false))
